@@ -67,17 +67,22 @@
   function makeIcon(iconUrl, className = 'ov-icon') {
     const box = document.createElement('div');
     box.className = className;
+    const setFallback = () => {
+      box.innerHTML = '';
+      const fb = document.createElement('img');
+      fb.src = '/brand-icon.svg';
+      fb.alt = '';
+      box.appendChild(fb);
+    };
     const safeUrl = safeHttpUrl(iconUrl);
     if (safeUrl) {
       const img = document.createElement('img');
       img.src = safeUrl;
       img.alt = '';
-      img.addEventListener('error', () => {
-        box.textContent = '🎮';
-      });
+      img.addEventListener('error', setFallback);
       box.appendChild(img);
     } else {
-      box.textContent = '🎮';
+      setFallback();
     }
     return box;
   }

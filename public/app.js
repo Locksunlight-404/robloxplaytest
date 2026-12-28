@@ -243,18 +243,23 @@
   function makeIconBox(iconUrl, className, isLoading = false) {
     const wrap = document.createElement('div');
     wrap.className = className + (isLoading ? ' loading' : '');
+    const setFallback = () => {
+      wrap.innerHTML = '';
+      const fb = document.createElement('img');
+      fb.src = '/brand-icon.svg';
+      fb.alt = '';
+      wrap.appendChild(fb);
+    };
     const safeUrl = safeHttpUrl(iconUrl);
     if (safeUrl) {
       const img = document.createElement('img');
       img.src = safeUrl;
       img.alt = '';
       img.loading = 'lazy';
-      img.addEventListener('error', () => {
-        wrap.textContent = '🎮';
-      });
+      img.addEventListener('error', setFallback);
       wrap.appendChild(img);
     } else if (!isLoading) {
-      wrap.textContent = '🎮';
+      setFallback();
     }
     return wrap;
   }
