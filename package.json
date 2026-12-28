@@ -1,14 +1,14 @@
 {
   "name": "robloxplaytest",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Open-source TikTok LIVE chat queue & mobile OBS overlay for Roblox playtesters",
-  "author": "srshendry",
+  "author": "Locksunlight-404",
   "license": "MIT",
   "type": "module",
   "main": "dist/electron/main.js",
   "repository": {
     "type": "git",
-    "url": "https://github.com/srshendry/robloxplaytest.git"
+    "url": "https://github.com/Locksunlight-404/robloxplaytest.git"
   },
   "scripts": {
     "start": "tsx server/index.ts",
@@ -71,7 +71,7 @@
     "publish": [
       {
         "provider": "github",
-        "owner": "srshendry",
+        "owner": "Locksunlight-404",
         "repo": "robloxplaytest"
       }
     ]

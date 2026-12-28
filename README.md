@@ -8,7 +8,7 @@ Open-source desktop app that turns **TikTok LIVE chat** into an automatic **Robl
 
 ## Download & Install (Windows 10 / 11)
 
-1. Go to the [Latest Release](https://github.com/srshendry/robloxplaytest/releases/latest) and download **`RobloxPlaytest-Setup.exe`**.
+1. Go to the [Latest Release](https://github.com/Locksunlight-404/robloxplaytest/releases/latest) and download **`RobloxPlaytest-Setup.exe`**.
 2. Run the installer. Because this is a free, open-source community release without a paid Microsoft signing certificate, Windows Defender SmartScreen may show **"Windows protected your PC"**:
    - Click **More info**
    - Click **Run anyway**
