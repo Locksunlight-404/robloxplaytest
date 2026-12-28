@@ -16,6 +16,8 @@
   let chatResumeTimer = null;
   let ignoreChatScrollUntil = 0;
   let lastChatKey = '';
+  let onboardingAutoOpened = false;
+  let wizStep = 1;
 
   const el = {
     connectForm: document.getElementById('connectForm'),
@@ -25,6 +27,7 @@
     statusText: document.getElementById('statusText'),
     popoutBtn: document.getElementById('popoutBtn'),
     copyOverlayBtn: document.getElementById('copyOverlayBtn'),
+    setupGuideBtn: document.getElementById('setupGuideBtn'),
     settingsBtn: document.getElementById('settingsBtn'),
     errorBanner: document.getElementById('errorBanner'),
     errorBannerText: document.getElementById('errorBannerText'),
@@ -42,6 +45,12 @@
     pauseNoteInput: document.getElementById('pauseNoteInput'),
     clearScopeBtn: document.getElementById('clearScopeBtn'),
     listContainer: document.getElementById('listContainer'),
+    giftBumpsPanel: document.getElementById('giftBumpsPanel'),
+    giftCountBadge: document.getElementById('giftCountBadge'),
+    giftModeBadge: document.getElementById('giftModeBadge'),
+    toggleGiftBumpBtn: document.getElementById('toggleGiftBumpBtn'),
+    clearGiftsBtn: document.getElementById('clearGiftsBtn'),
+    giftBumpsList: document.getElementById('giftBumpsList'),
     cmdHint: document.getElementById('cmdHint'),
     wsBadge: document.getElementById('wsBadge'),
     chatFeed: document.getElementById('chatFeed'),
@@ -70,12 +79,45 @@
     setConfirmSec: document.getElementById('setConfirmSec'),
     setDupPolicy: document.getElementById('setDupPolicy'),
     setAutoAdvance: document.getElementById('setAutoAdvance'),
+    setGiftBumpEnabled: document.getElementById('setGiftBumpEnabled'),
     setSoundEnabled: document.getElementById('setSoundEnabled'),
     setAutoScrollSec: document.getElementById('setAutoScrollSec'),
     setEulerKey: document.getElementById('setEulerKey'),
     eulerKeyLabel: document.getElementById('eulerKeyLabel'),
     clearEulerWrap: document.getElementById('clearEulerWrap'),
     setClearEuler: document.getElementById('setClearEuler'),
+    setupWizardModal: document.getElementById('setupWizardModal'),
+    wizCloseBtn: document.getElementById('wizCloseBtn'),
+    wizStepBadge: document.getElementById('wizStepBadge'),
+    wizProg1: document.getElementById('wizProg1'),
+    wizProg2: document.getElementById('wizProg2'),
+    wizProg3: document.getElementById('wizProg3'),
+    wizStep1: document.getElementById('wizStep1'),
+    wizStep2: document.getElementById('wizStep2'),
+    wizStep3: document.getElementById('wizStep3'),
+    wizUsername: document.getElementById('wizUsername'),
+    wizAutoRotateYes: document.getElementById('wizAutoRotateYes'),
+    wizAutoRotateNo: document.getElementById('wizAutoRotateNo'),
+    wizGiftBumpYes: document.getElementById('wizGiftBumpYes'),
+    wizGiftBumpNo: document.getElementById('wizGiftBumpNo'),
+    wizSkipBtn: document.getElementById('wizSkipBtn'),
+    wizNext1Btn: document.getElementById('wizNext1Btn'),
+    wizPlayCmd: document.getElementById('wizPlayCmd'),
+    wizHereCmd: document.getElementById('wizHereCmd'),
+    wizPlayPreview: document.getElementById('wizPlayPreview'),
+    wizHerePreview: document.getElementById('wizHerePreview'),
+    wizBack2Btn: document.getElementById('wizBack2Btn'),
+    wizSave2Btn: document.getElementById('wizSave2Btn'),
+    wizSummaryBar: document.getElementById('wizSummaryBar'),
+    wizPopoutChoiceBtn: document.getElementById('wizPopoutChoiceBtn'),
+    wizObsCard: document.getElementById('wizObsCard'),
+    wizObsChoiceBtn: document.getElementById('wizObsChoiceBtn'),
+    wizObsDetails: document.getElementById('wizObsDetails'),
+    wizObsUrlInput: document.getElementById('wizObsUrlInput'),
+    wizCopyObsUrlBtn: document.getElementById('wizCopyObsUrlBtn'),
+    wizObsHereCmd: document.getElementById('wizObsHereCmd'),
+    wizBack3Btn: document.getElementById('wizBack3Btn'),
+    wizFinishBtn: document.getElementById('wizFinishBtn'),
     toast: document.getElementById('toast'),
   };
 
@@ -178,6 +220,11 @@
       playTone(210, 0.28, 'sawtooth', 0.04, 0.14);
     } else if (cue === 'tick') {
       playTone(880, 0.05, 'sine', 0.035, 0);
+    } else if (cue === 'gift') {
+      playTone(587.33, 0.09, 'triangle', 0.06, 0);
+      playTone(739.99, 0.09, 'triangle', 0.06, 0.07);
+      playTone(880, 0.11, 'triangle', 0.065, 0.14);
+      playTone(1174.66, 0.2, 'triangle', 0.07, 0.22);
     }
   }
 
@@ -316,7 +363,7 @@
 
     if (!active) {
       lastTickSecond = null;
-      const key = `idle:${state.queue.length}:${settings.playCommand}:${settings.confirmSeconds}:${settings.queuePaused ? 'paused' : 'open'}:${settings.queuePauseNote || ''}`;
+      const key = `idle:${state.queue.length}:${nextItem?.id || ''}:${nextItem?.displayTitle || ''}:${settings.playCommand}:${settings.confirmSeconds}:${settings.queuePaused ? 'paused' : 'open'}:${settings.queuePauseNote || ''}`;
       if (key === lastActiveRenderKey) return;
       lastActiveRenderKey = key;
 
@@ -376,6 +423,7 @@
       active.robloxGame?.playerCount ?? '',
       active.timerEndsAt || '',
       active.confirmedAt || '',
+      active.giftDiamonds || 0,
       nextItem?.displayTitle || '',
       settings.hereCommand,
       settings.confirmSeconds,
@@ -416,6 +464,14 @@
         ft.className = 'state-badge badge-playing';
         ft.textContent = 'Creator Pick';
         stateRow.appendChild(ft);
+      }
+
+      if ((active.giftDiamonds || 0) > 0) {
+        const gt = document.createElement('span');
+        gt.className = 'item-tag tag-gift';
+        const giftSuffix = active.lastGiftName ? ` · ${active.lastGiftName}` : '';
+        gt.textContent = `🎁 ${Number(active.giftDiamonds).toLocaleString()} 💎${giftSuffix}`;
+        stateRow.appendChild(gt);
       }
 
       if (active.lookupStatus === 'unmatched') {
@@ -716,7 +772,7 @@
 
       state.queue.forEach((item, index) => {
         const card = document.createElement('div');
-        card.className = 'queue-card';
+        card.className = 'queue-card' + ((item.giftDiamonds || 0) > 0 ? ' has-gift' : '');
         card.title = item.autoConfirmHere
           ? `Click to play immediately (${state.settings.hereCommand} auto-approved)`
           : `Click to start ${state.settings.confirmSeconds}s ${state.settings.hereCommand} timer`;
@@ -749,6 +805,14 @@
           ft.className = 'item-tag';
           ft.textContent = 'Creator Pick';
           titleRow.appendChild(ft);
+        }
+
+        if ((item.giftDiamonds || 0) > 0) {
+          const gt = document.createElement('span');
+          gt.className = 'item-tag tag-gift';
+          const giftSuffix = item.lastGiftName ? ` · ${item.lastGiftName}` : '';
+          gt.textContent = `🎁 ${Number(item.giftDiamonds).toLocaleString()} 💎${giftSuffix}`;
+          titleRow.appendChild(gt);
         }
 
         if (item.lookupStatus === 'loading') {
@@ -1047,7 +1111,12 @@
     renderHeader();
     renderHero();
     renderList();
+    renderGiftBumps();
     renderChat();
+    if (!onboardingAutoOpened && snapshot?.settings && snapshot.settings.onboardingCompleted === false) {
+      onboardingAutoOpened = true;
+      openSetupWizard(1);
+    }
     if (soundCue) {
       playCue(soundCue);
     }
@@ -1101,8 +1170,294 @@
   });
   document.querySelectorAll('.modal-backdrop').forEach((backdrop) => {
     backdrop.addEventListener('click', (e) => {
-      if (e.target === backdrop) backdrop.classList.add('hidden');
+      if (e.target !== backdrop) return;
+      if (backdrop.id === 'setupWizardModal') {
+        dismissSetupWizard();
+      } else {
+        backdrop.classList.add('hidden');
+      }
     });
+  });
+
+  // First-Launch Setup & Explanation Guide
+  function updateWizardCmdPreviews() {
+    const playCmd = el.wizPlayCmd.value.trim() || '!play';
+    const hereCmd = el.wizHereCmd.value.trim() || '!here';
+    el.wizPlayPreview.textContent = `${playCmd} Brookhaven`;
+    el.wizHerePreview.textContent = hereCmd;
+    el.wizObsHereCmd.textContent = hereCmd;
+  }
+
+  function renderGiftBumps() {
+    if (!state) return;
+    const enabled = Boolean(state.settings.giftBumpEnabled);
+    const gifts = Array.isArray(state.gifts) ? state.gifts : [];
+
+    el.giftCountBadge.textContent = String(gifts.length);
+    el.giftModeBadge.textContent = enabled ? 'ON' : 'OFF';
+    el.giftModeBadge.className = `gift-mode-badge ${enabled ? 'gift-mode-on' : 'gift-mode-off'}`;
+    el.toggleGiftBumpBtn.textContent = enabled ? 'Disable Gift Bumps' : 'Enable Gift Bumps';
+    el.clearGiftsBtn.classList.toggle('hidden', gifts.length === 0);
+
+    el.giftBumpsList.innerHTML = '';
+
+    if (gifts.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'gift-empty';
+      empty.textContent = enabled
+        ? 'Gift bumping is active — when viewers send TikTok gifts, who gifted and the game they want tested will appear here.'
+        : 'Gift bumping is off. Enable it to automatically bump queued games higher by TikTok gift weight.';
+      el.giftBumpsList.appendChild(empty);
+      return;
+    }
+
+    gifts.forEach((rec) => {
+      const row = document.createElement('div');
+      row.className = 'gift-row';
+
+      const main = document.createElement('div');
+      main.className = 'gift-row-main';
+
+      const user = document.createElement('span');
+      user.className = 'gift-row-user';
+      user.textContent = `@${rec.sender?.uniqueId || 'viewer'}`;
+
+      const weight = document.createElement('span');
+      weight.className = 'gift-row-weight';
+      const qty = rec.giftCount > 1 ? `${rec.giftCount}× ` : '';
+      weight.textContent = `🎁 ${qty}${rec.giftName} (${Number(rec.totalDiamonds).toLocaleString()} 💎)`;
+
+      const arrow = document.createElement('span');
+      arrow.className = 'gift-row-arrow';
+      arrow.textContent = '→';
+
+      const game = document.createElement('span');
+      if (rec.gameTitle) {
+        game.className = 'gift-row-game';
+        game.textContent = rec.gameTitle;
+      } else {
+        game.className = 'gift-row-waiting';
+        game.textContent = `Waiting for ${state.settings.playCommand}…`;
+      }
+
+      main.append(user, weight, arrow, game);
+
+      const right = document.createElement('div');
+      right.className = 'gift-row-right';
+
+      if (rec.applied) {
+        const posBadge = document.createElement('span');
+        posBadge.className = 'gift-row-pos';
+        const liveIdx = rec.gameItemId ? state.queue.findIndex((q) => q.id === rec.gameItemId) : -1;
+        if (state.active && rec.gameItemId && state.active.id === rec.gameItemId) {
+          posBadge.textContent = 'Active now';
+        } else if (liveIdx !== -1) {
+          posBadge.textContent = `Queue #${liveIdx + 1}`;
+        } else if (rec.queuePosition) {
+          posBadge.textContent = `Bumped #${rec.queuePosition}`;
+        } else {
+          posBadge.textContent = 'Boosted';
+        }
+        right.appendChild(posBadge);
+      }
+
+      const time = document.createElement('span');
+      time.className = 'gift-row-time';
+      time.textContent = formatRelative(rec.timestamp);
+      right.appendChild(time);
+
+      row.append(main, right);
+      el.giftBumpsList.appendChild(row);
+    });
+  }
+
+  function renderWizardSummary() {
+    el.wizSummaryBar.innerHTML = '';
+    const username = el.wizUsername.value.trim().replace(/^@+/, '');
+    const playCmd = state?.settings?.playCommand || el.wizPlayCmd.value.trim() || '!play';
+    const hereCmd = state?.settings?.hereCommand || el.wizHereCmd.value.trim() || '!here';
+    const autoRotate = state?.settings ? Boolean(state.settings.autoAdvanceOnTimeout) : el.wizAutoRotateYes.checked;
+    const giftBump = state?.settings ? Boolean(state.settings.giftBumpEnabled) : el.wizGiftBumpYes.checked;
+
+    const pills = [
+      username ? `TikTok: @${username}` : 'TikTok: set in top bar anytime',
+      `Enter: ${playCmd}`,
+      `Present: ${hereCmd}`,
+      `Auto-rotate: ${autoRotate ? 'ON' : 'OFF'}`,
+      `Gift bumps: ${giftBump ? 'ON' : 'OFF'}`,
+    ];
+    pills.forEach((text) => {
+      const span = document.createElement('span');
+      span.className = 'wizard-summary-pill';
+      span.textContent = text;
+      el.wizSummaryBar.appendChild(span);
+    });
+  }
+
+  function setWizardObsVisible(visible) {
+    el.wizObsDetails.classList.toggle('hidden', !visible);
+    el.wizObsCard.classList.toggle('selected', visible);
+    el.wizObsChoiceBtn.setAttribute('aria-expanded', String(visible));
+    el.wizObsChoiceBtn.textContent = visible ? 'Hide OBS Setup Details' : 'Get OBS Setup Details';
+    if (visible) {
+      el.wizObsUrlInput.value = `${location.origin}/overlay?bg=transparent`;
+      el.wizObsHereCmd.textContent = state?.settings?.hereCommand || el.wizHereCmd.value.trim() || '!here';
+      el.wizObsDetails.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }
+
+  function setWizardStep(step) {
+    wizStep = step;
+    el.wizStep1.classList.toggle('hidden', step !== 1);
+    el.wizStep2.classList.toggle('hidden', step !== 2);
+    el.wizStep3.classList.toggle('hidden', step !== 3);
+    el.wizStepBadge.textContent = `Step ${step} of 3`;
+
+    [el.wizProg1, el.wizProg2, el.wizProg3].forEach((seg, idx) => {
+      const num = idx + 1;
+      seg.classList.toggle('active', num === step);
+      seg.classList.toggle('done', num < step);
+    });
+
+    if (step === 2) {
+      updateWizardCmdPreviews();
+    } else if (step === 3) {
+      renderWizardSummary();
+      setWizardObsVisible(false);
+    }
+  }
+
+  function openSetupWizard(startStep = 1) {
+    const s = state?.settings;
+    el.wizUsername.value = (s?.tiktokUsername || el.tiktokUsernameInput.value || '').replace(/^@+/, '');
+    const autoAdv = Boolean(s?.autoAdvanceOnTimeout);
+    el.wizAutoRotateYes.checked = autoAdv;
+    el.wizAutoRotateNo.checked = !autoAdv;
+    const giftBump = Boolean(s?.giftBumpEnabled);
+    el.wizGiftBumpYes.checked = giftBump;
+    el.wizGiftBumpNo.checked = !giftBump;
+    el.wizPlayCmd.value = s?.playCommand || '!play';
+    el.wizHereCmd.value = s?.hereCommand || '!here';
+    el.wizObsUrlInput.value = `${location.origin}/overlay?bg=transparent`;
+    updateWizardCmdPreviews();
+    setWizardObsVisible(false);
+    setWizardStep(startStep);
+    openModal('setupWizardModal');
+    if (startStep === 1) {
+      setTimeout(() => el.wizUsername.focus(), 50);
+    }
+  }
+
+  async function markOnboardingDone() {
+    if (state?.settings?.onboardingCompleted) return;
+    try {
+      await api('/api/settings', {
+        method: 'PATCH',
+        body: JSON.stringify({ onboardingCompleted: true }),
+      });
+    } catch {
+      // Non-fatal if server is busy
+    }
+  }
+
+  function dismissSetupWizard() {
+    closeModal('setupWizardModal');
+    void markOnboardingDone();
+  }
+
+  el.setupGuideBtn.addEventListener('click', () => openSetupWizard(1));
+  el.wizCloseBtn.addEventListener('click', dismissSetupWizard);
+  el.wizSkipBtn.addEventListener('click', dismissSetupWizard);
+  el.wizFinishBtn.addEventListener('click', dismissSetupWizard);
+
+  el.wizNext1Btn.addEventListener('click', () => setWizardStep(2));
+  el.wizBack2Btn.addEventListener('click', () => setWizardStep(1));
+  el.wizBack3Btn.addEventListener('click', () => setWizardStep(2));
+
+  el.wizPlayCmd.addEventListener('input', updateWizardCmdPreviews);
+  el.wizHereCmd.addEventListener('input', updateWizardCmdPreviews);
+
+  el.wizUsername.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      setWizardStep(2);
+    }
+  });
+
+  el.wizSave2Btn.addEventListener('click', async () => {
+    const username = el.wizUsername.value.trim().replace(/^@+/, '');
+    const playCommand = el.wizPlayCmd.value.trim() || '!play';
+    const hereCommand = el.wizHereCmd.value.trim() || '!here';
+    const autoAdvanceOnTimeout = Boolean(el.wizAutoRotateYes.checked);
+    const giftBumpEnabled = Boolean(el.wizGiftBumpYes.checked);
+
+    el.wizSave2Btn.disabled = true;
+    try {
+      await api('/api/settings', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          tiktokUsername: username,
+          autoAdvanceOnTimeout,
+          giftBumpEnabled,
+          playCommand,
+          hereCommand,
+          onboardingCompleted: true,
+        }),
+      });
+      if (username) {
+        el.tiktokUsernameInput.value = username;
+      }
+      setWizardStep(3);
+      showToast('Setup preferences saved!');
+    } catch (err) {
+      showError(err.message);
+    } finally {
+      el.wizSave2Btn.disabled = false;
+    }
+  });
+
+  async function openPopoutOverlayWindow() {
+    try {
+      const res = await fetch('/api/overlay/open', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bg: 'dark' }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.ok) {
+        showToast('Opened Pop-Out Window (no URL bar)');
+        return;
+      }
+    } catch {
+      // Fall back to standard popup window below.
+    }
+    window.open('/overlay?bg=dark', 'roblox-current-game', 'width=490,height=460,resizable=yes');
+  }
+
+  el.wizPopoutChoiceBtn.addEventListener('click', async () => {
+    await markOnboardingDone();
+    closeModal('setupWizardModal');
+    await openPopoutOverlayWindow();
+  });
+
+  el.wizObsChoiceBtn.addEventListener('click', () => {
+    const currentlyHidden = el.wizObsDetails.classList.contains('hidden');
+    setWizardObsVisible(currentlyHidden);
+  });
+
+  el.wizCopyObsUrlBtn.addEventListener('click', async () => {
+    const url = `${location.origin}/overlay?bg=transparent`;
+    try {
+      await navigator.clipboard.writeText(url);
+      el.wizCopyObsUrlBtn.textContent = '✓ Copied!';
+      showToast('Copied OBS overlay URL!');
+      setTimeout(() => {
+        el.wizCopyObsUrlBtn.textContent = 'Copy URL';
+      }, 2000);
+    } catch {
+      el.wizObsUrlInput.select();
+      window.prompt('Copy this OBS / TikTok LIVE Studio Browser Source URL:', url);
+    }
   });
 
   // Match Picker Modal
@@ -1229,22 +1584,8 @@
   el.errorBannerClose.addEventListener('click', () => showError(''));
 
   // Overlay Buttons
-  el.popoutBtn.addEventListener('click', async () => {
-    try {
-      const res = await fetch('/api/overlay/open', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ bg: 'dark' }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data.ok) {
-        showToast('Opened Pop-Out Window (no URL bar)');
-        return;
-      }
-    } catch {
-      // Fall back to standard popup window below.
-    }
-    window.open('/overlay?bg=dark', 'roblox-current-game', 'width=490,height=460,resizable=yes');
+  el.popoutBtn.addEventListener('click', () => {
+    void openPopoutOverlayWindow();
   });
 
   el.copyOverlayBtn.addEventListener('click', async () => {
@@ -1336,6 +1677,7 @@
     el.setConfirmSec.value = String(s.confirmSeconds);
     el.setDupPolicy.value = s.duplicateUserPolicy;
     el.setAutoAdvance.checked = Boolean(s.autoAdvanceOnTimeout);
+    el.setGiftBumpEnabled.checked = Boolean(s.giftBumpEnabled);
     el.setSoundEnabled.checked = Boolean(s.soundEnabled);
     el.setAutoScrollSec.value = String(s.autoScrollIntervalSec ?? 15);
     el.setEulerKey.value = '';
@@ -1355,6 +1697,7 @@
       confirmSeconds: Number(el.setConfirmSec.value),
       duplicateUserPolicy: el.setDupPolicy.value,
       autoAdvanceOnTimeout: el.setAutoAdvance.checked,
+      giftBumpEnabled: el.setGiftBumpEnabled.checked,
       soundEnabled: el.setSoundEnabled.checked,
       autoScrollIntervalSec: Number(el.setAutoScrollSec.value),
     };
@@ -1433,6 +1776,52 @@
     chip.addEventListener('click', () => {
       sendSimulatedChat(chip.getAttribute('data-sim'));
     });
+  });
+
+  document.querySelectorAll('.chip[data-sim-gift]').forEach((chip) => {
+    chip.addEventListener('click', async () => {
+      ensureAudio();
+      const spec = (chip.getAttribute('data-sim-gift') || '').split(':');
+      const giftName = spec[0] || 'Rose';
+      const giftCount = Number(spec[1]) || 1;
+      const unitDiamonds = Number(spec[2]) || 1;
+      const username = el.simUserInput.value.trim() || 'tester1';
+      try {
+        const data = await api('/api/simulate/gift', {
+          method: 'POST',
+          body: JSON.stringify({ username, giftName, giftCount, unitDiamonds }),
+        });
+        if (data.result === 'disabled') {
+          showToast('Gift received — turn on Gift Bumps to boost queue');
+        } else if (data.result === 'bumped' && data.queuePosition) {
+          showToast(`🎁 Bumped @${username.replace(/^@+/, '')} to #${data.queuePosition}!`);
+        } else if (data.result === 'pending') {
+          showToast(`🎁 Saved ${unitDiamonds * giftCount} 💎 boost for @${username.replace(/^@+/, '')}'s next game!`);
+        }
+      } catch (err) {
+        showError(err.message);
+      }
+    });
+  });
+
+  el.toggleGiftBumpBtn.addEventListener('click', async () => {
+    if (!state) return;
+    const nextEnabled = !state.settings.giftBumpEnabled;
+    try {
+      await api('/api/settings', {
+        method: 'PATCH',
+        body: JSON.stringify({ giftBumpEnabled: nextEnabled }),
+      });
+      showToast(nextEnabled ? 'Gift bumps enabled!' : 'Gift bumps disabled');
+    } catch (err) {
+      showError(err.message);
+    }
+  });
+
+  el.clearGiftsBtn.addEventListener('click', () => {
+    api('/api/gifts/clear', { method: 'POST' })
+      .then(() => showToast('Cleared Gift Bumps log'))
+      .catch((e) => showError(e.message));
   });
 
   // Keyboard / timer loop

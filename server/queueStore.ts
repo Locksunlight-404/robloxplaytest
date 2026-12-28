@@ -20,6 +20,9 @@ import type {
   ChatFeedItem,
   ChatFeedKind,
   DuplicateUserPolicy,
+  GiftBumpRecord,
+  IncomingGift,
+  PendingGiftCredit,
   PersistedState,
   PublicSettings,
   PublicSnapshot,
@@ -34,6 +37,7 @@ import type {
 
 const MAX_HISTORY = 200;
 const MAX_CHAT = 150;
+const MAX_GIFTS = 60;
 const AUTO_ADVANCE_DELAY_MS = 2000;
 const DEFAULT_FEATURED_MIN_USES = 20;
 const DEFAULT_FEATURED_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000; // 1 week
@@ -54,12 +58,14 @@ export const DEFAULT_SETTINGS: AppSettings = {
   confirmSeconds: 20,
   duplicateUserPolicy: 'ignore',
   autoAdvanceOnTimeout: false,
+  giftBumpEnabled: false,
   soundEnabled: true,
   autoScrollIntervalSec: 15,
   queuePaused: false,
   queuePauseNote: '',
   tiktokUsername: '',
   eulerApiKey: '',
+  onboardingCompleted: false,
 };
 
 export interface QueueStoreOptions {
@@ -82,6 +88,8 @@ export class QueueStore extends EventEmitter {
   private queue: QueueItem[] = [];
   private active: QueueItem | null = null;
   private history: QueueItem[] = [];
+  private gifts: GiftBumpRecord[] = [];
+  private pendingGifts: PendingGiftCredit[] = [];
   private settings: AppSettings = { ...DEFAULT_SETTINGS };
   private usage: UsageMetrics = { gamesPlayed: 0 };
   private chat: ChatFeedItem[] = [];
@@ -126,12 +134,14 @@ export class QueueStore extends EventEmitter {
       confirmSeconds,
       duplicateUserPolicy: dupPolicy,
       autoAdvanceOnTimeout: Boolean(raw?.autoAdvanceOnTimeout),
+      giftBumpEnabled: Boolean(raw?.giftBumpEnabled),
       soundEnabled: raw?.soundEnabled === undefined ? true : Boolean(raw.soundEnabled),
       autoScrollIntervalSec,
       queuePaused: Boolean(raw?.queuePaused),
       queuePauseNote: typeof raw?.queuePauseNote === 'string' ? raw.queuePauseNote.trim().slice(0, 80) : '',
       tiktokUsername: typeof raw?.tiktokUsername === 'string' ? raw.tiktokUsername.trim().replace(/^@+/, '') : '',
       eulerApiKey: typeof raw?.eulerApiKey === 'string' ? raw.eulerApiKey.trim() : '',
+      onboardingCompleted: Boolean(raw?.onboardingCompleted),
     };
   }
 
@@ -144,6 +154,9 @@ export class QueueStore extends EventEmitter {
       this.queue = Array.isArray(parsed.queue) ? parsed.queue : [];
       this.active = parsed.active ?? null;
       this.history = Array.isArray(parsed.history) ? parsed.history.slice(0, MAX_HISTORY) : [];
+      this.gifts = Array.isArray(parsed.gifts) ? parsed.gifts.slice(0, MAX_GIFTS) : [];
+      this.pendingGifts = Array.isArray(parsed.pendingGifts) ? parsed.pendingGifts : [];
+      // Both fresh installs and upgraded apps without onboardingCompleted: true see the guide once
       this.settings = this.sanitizeSettings(parsed.settings);
       const rawPlayed = Number(parsed.usage?.gamesPlayed);
       const rawLastFeatured = Number(parsed.usage?.lastFeaturedAt);
@@ -182,6 +195,8 @@ export class QueueStore extends EventEmitter {
         queue: this.queue,
         active: this.active,
         history: this.history.slice(0, MAX_HISTORY),
+        gifts: this.gifts.slice(0, MAX_GIFTS),
+        pendingGifts: this.pendingGifts,
         settings: this.settings,
         usage: { ...this.usage },
       };
@@ -347,6 +362,7 @@ export class QueueStore extends EventEmitter {
             item.robloxGame = result.matched;
             item.displayTitle = result.matched.name;
             item.lookupStatus = 'matched';
+            this.syncGiftRecordTitles(item.id, item.displayTitle);
             if (options.fromFollowUp) {
               this.pushChat(
                 'system',
@@ -412,11 +428,184 @@ export class QueueStore extends EventEmitter {
       queue: this.queue.map((item) => ({ ...item, submitter: { ...item.submitter } })),
       active: this.active ? { ...this.active, submitter: { ...this.active.submitter } } : null,
       history: this.history.map((item) => ({ ...item, submitter: { ...item.submitter } })),
+      gifts: this.gifts.map((g) => ({ ...g, sender: { ...g.sender } })),
       settings: this.getPublicSettings(),
       tiktok: { ...this.tiktok },
       chat: [...this.chat],
       serverNow: Date.now(),
     };
+  }
+
+  private sortQueueByGiftWeight(): void {
+    this.queue.sort((a, b) => (b.giftDiamonds ?? 0) - (a.giftDiamonds ?? 0));
+  }
+
+  private syncGiftRecordTitles(itemId: string, title: string): void {
+    for (const rec of this.gifts) {
+      if (rec.gameItemId === itemId) {
+        rec.gameTitle = title;
+      }
+    }
+  }
+
+  private pushGiftRecord(record: GiftBumpRecord): void {
+    this.gifts.unshift(record);
+    if (this.gifts.length > MAX_GIFTS) {
+      this.gifts.length = MAX_GIFTS;
+    }
+  }
+
+  handleGift(
+    rawGift: IncomingGift,
+    simulated = false,
+  ): {
+    action: 'disabled' | 'bumped' | 'credited_active' | 'pending';
+    item?: QueueItem;
+    record?: GiftBumpRecord;
+    queuePosition?: number;
+  } {
+    const giftName = (rawGift.giftName || 'TikTok Gift').trim() || 'TikTok Gift';
+    const unitDiamonds = Math.max(1, Math.round(Number(rawGift.unitDiamonds) || 1));
+    const giftCount = Math.max(1, Math.round(Number(rawGift.giftCount) || 1));
+    const totalDiamonds = Math.max(1, Math.round(Number(rawGift.totalDiamonds) || unitDiamonds * giftCount));
+    const sender: Submitter = { ...rawGift.sender };
+    const giftLabel = giftCount > 1 ? `${giftCount}× ${giftName}` : giftName;
+    const chatText = `Sent ${giftLabel} (${totalDiamonds.toLocaleString()} 💎)`;
+
+    if (!this.settings.giftBumpEnabled) {
+      this.pushChat('gift', chatText, {
+        user: sender,
+        note: 'Gift received (queue bumps off in Settings)',
+        simulated,
+      });
+      this.emitChange();
+      return { action: 'disabled' };
+    }
+
+    const now = this.nowFn();
+    const queuedIdx = this.queue.findIndex((item) => isSameSubmitter(item.submitter, sender));
+
+    if (queuedIdx !== -1) {
+      const item = this.queue[queuedIdx];
+      item.giftDiamonds = (item.giftDiamonds ?? 0) + totalDiamonds;
+      item.giftCount = (item.giftCount ?? 0) + giftCount;
+      item.lastGiftName = giftName;
+      if (rawGift.giftIconUrl) item.lastGiftIconUrl = rawGift.giftIconUrl;
+      item.giftedAt = now;
+
+      this.sortQueueByGiftWeight();
+      const newPos = this.queue.findIndex((q) => q.id === item.id) + 1;
+
+      const record: GiftBumpRecord = {
+        id: crypto.randomUUID(),
+        timestamp: now,
+        sender,
+        giftName,
+        giftCount,
+        unitDiamonds,
+        totalDiamonds,
+        ...(rawGift.giftIconUrl ? { giftIconUrl: rawGift.giftIconUrl } : {}),
+        gameItemId: item.id,
+        gameTitle: item.displayTitle,
+        queuePosition: newPos,
+        applied: true,
+        simulated,
+      };
+      this.pushGiftRecord(record);
+
+      this.pushChat('gift', chatText, {
+        user: sender,
+        note: `Bumped "${item.displayTitle}" to #${newPos} (${item.giftDiamonds.toLocaleString()} 💎 total)`,
+        simulated,
+      });
+      this.saveToDisk();
+      this.emitChange('gift');
+      return { action: 'bumped', item, record, queuePosition: newPos };
+    }
+
+    if (this.active && isSameSubmitter(this.active.submitter, sender)) {
+      this.active.giftDiamonds = (this.active.giftDiamonds ?? 0) + totalDiamonds;
+      this.active.giftCount = (this.active.giftCount ?? 0) + giftCount;
+      this.active.lastGiftName = giftName;
+      if (rawGift.giftIconUrl) this.active.lastGiftIconUrl = rawGift.giftIconUrl;
+      this.active.giftedAt = now;
+
+      const record: GiftBumpRecord = {
+        id: crypto.randomUUID(),
+        timestamp: now,
+        sender,
+        giftName,
+        giftCount,
+        unitDiamonds,
+        totalDiamonds,
+        ...(rawGift.giftIconUrl ? { giftIconUrl: rawGift.giftIconUrl } : {}),
+        gameItemId: this.active.id,
+        gameTitle: this.active.displayTitle,
+        applied: true,
+        simulated,
+      };
+      this.pushGiftRecord(record);
+
+      this.pushChat('gift', chatText, {
+        user: sender,
+        note: `Credited to active game "${this.active.displayTitle}" (${this.active.giftDiamonds.toLocaleString()} 💎 total)`,
+        simulated,
+      });
+      this.saveToDisk();
+      this.emitChange('gift');
+      return { action: 'credited_active', item: this.active, record };
+    }
+
+    // Viewer gifted before typing !play — save pending credit to apply automatically when they submit
+    const existingPending = this.pendingGifts.find((p) => isSameSubmitter(p.sender, sender));
+    if (existingPending) {
+      existingPending.diamonds += totalDiamonds;
+      existingPending.giftCount += giftCount;
+      existingPending.lastGiftName = giftName;
+      if (rawGift.giftIconUrl) existingPending.lastGiftIconUrl = rawGift.giftIconUrl;
+      existingPending.updatedAt = now;
+    } else {
+      this.pendingGifts.push({
+        sender,
+        diamonds: totalDiamonds,
+        giftCount,
+        lastGiftName: giftName,
+        ...(rawGift.giftIconUrl ? { lastGiftIconUrl: rawGift.giftIconUrl } : {}),
+        updatedAt: now,
+      });
+    }
+
+    const totalPending = existingPending ? existingPending.diamonds : totalDiamonds;
+    const record: GiftBumpRecord = {
+      id: crypto.randomUUID(),
+      timestamp: now,
+      sender,
+      giftName,
+      giftCount,
+      unitDiamonds,
+      totalDiamonds,
+      ...(rawGift.giftIconUrl ? { giftIconUrl: rawGift.giftIconUrl } : {}),
+      gameTitle: null,
+      applied: false,
+      simulated,
+    };
+    this.pushGiftRecord(record);
+
+    this.pushChat('gift', chatText, {
+      user: sender,
+      note: `Waiting for ${this.settings.playCommand} — ${totalPending.toLocaleString()} 💎 boost ready for their game!`,
+      simulated,
+    });
+    this.saveToDisk();
+    this.emitChange('gift');
+    return { action: 'pending', record };
+  }
+
+  clearGifts(): void {
+    this.gifts = [];
+    this.pendingGifts = [];
+    this.saveToDisk();
+    this.emitChange();
   }
 
   handleChatMessage(sender: Submitter, text: string, simulated = false): { action: string; item?: QueueItem } {
@@ -592,14 +781,47 @@ export class QueueStore extends EventEmitter {
       addedAt: Date.now(),
     };
 
+    let appliedPendingDiamonds = 0;
+    if (this.settings.giftBumpEnabled) {
+      const pendingIdx = this.pendingGifts.findIndex((p) => isSameSubmitter(p.sender, sender));
+      if (pendingIdx !== -1) {
+        const [pending] = this.pendingGifts.splice(pendingIdx, 1);
+        appliedPendingDiamonds = pending.diamonds;
+        item.giftDiamonds = pending.diamonds;
+        item.giftCount = pending.giftCount;
+        item.lastGiftName = pending.lastGiftName;
+        if (pending.lastGiftIconUrl) item.lastGiftIconUrl = pending.lastGiftIconUrl;
+        item.giftedAt = pending.updatedAt;
+      }
+    }
+
     this.queue.push(item);
+    if (appliedPendingDiamonds > 0) {
+      this.sortQueueByGiftWeight();
+    }
+    const pos = this.queue.findIndex((q) => q.id === item.id) + 1;
+
+    if (appliedPendingDiamonds > 0) {
+      for (const rec of this.gifts) {
+        if (!rec.applied && isSameSubmitter(rec.sender, sender)) {
+          rec.applied = true;
+          rec.gameItemId = item.id;
+          rec.gameTitle = item.displayTitle;
+          rec.queuePosition = pos;
+        }
+      }
+    }
+
     this.pushChat('play', chatText, {
       user: sender,
-      note: `Added to queue (#${this.queue.length})`,
+      note:
+        appliedPendingDiamonds > 0
+          ? `Added & bumped to #${pos} via ${appliedPendingDiamonds.toLocaleString()} 💎 gift!`
+          : `Added to queue (#${pos})`,
       simulated,
     });
     this.saveToDisk();
-    this.emitChange('enqueue');
+    this.emitChange(appliedPendingDiamonds > 0 ? 'gift' : 'enqueue');
     this.runLookup(item.id, query);
     return { action: 'enqueued', item };
   }
@@ -903,6 +1125,7 @@ export class QueueStore extends EventEmitter {
       item.robloxGame = { ...game };
       item.displayTitle = game.name;
       item.lookupStatus = 'matched';
+      this.syncGiftRecordTitles(item.id, item.displayTitle);
       if (!item.candidates.some((c) => c.universeId === game.universeId)) {
         item.candidates = [game, ...item.candidates].slice(0, 8);
       }
@@ -910,6 +1133,7 @@ export class QueueStore extends EventEmitter {
       item.robloxGame = null;
       item.displayTitle = item.rawQuery;
       item.lookupStatus = 'unmatched';
+      this.syncGiftRecordTitles(item.id, item.displayTitle);
     }
     this.saveToDisk();
     this.emitChange();
@@ -926,6 +1150,8 @@ export class QueueStore extends EventEmitter {
     if (scope === 'all') {
       this.clearTimers();
       this.active = null;
+      this.gifts = [];
+      this.pendingGifts = [];
     }
     this.saveToDisk();
     this.emitChange();

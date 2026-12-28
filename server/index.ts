@@ -9,7 +9,7 @@ import { normalizeHandle } from './commands.js';
 import { QueueStore } from './queueStore.js';
 import { searchRobloxGames } from './roblox.js';
 import { TikTokService } from './tiktokService.js';
-import type { AppSettings, RobloxGameMatch, SoundCue, Submitter } from './types.js';
+import type { AppSettings, IncomingGift, RobloxGameMatch, SoundCue, Submitter } from './types.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -135,6 +135,44 @@ export function startServer(options: ServerOptions = {}): Promise<RunningServer>
     };
     const result = store.handleChatMessage(sender, comment, true);
     res.json({ result: result.action, item: result.item ?? null, state: store.getSnapshot() });
+  });
+
+  app.post('/api/simulate/gift', (req, res) => {
+    const rawUsername = typeof req.body?.username === 'string' ? req.body.username : '';
+    const uniqueId = normalizeHandle(rawUsername) || 'tester1';
+    const nickname =
+      typeof req.body?.nickname === 'string' && req.body.nickname.trim()
+        ? req.body.nickname.trim()
+        : rawUsername.trim().replace(/^@+/, '') || uniqueId;
+    const giftName =
+      typeof req.body?.giftName === 'string' && req.body.giftName.trim()
+        ? req.body.giftName.trim()
+        : 'Rose';
+    const giftCount = Math.max(1, Math.round(Number(req.body?.giftCount) || 1));
+    const unitDiamonds = Math.max(1, Math.round(Number(req.body?.unitDiamonds) || 1));
+    const totalDiamonds = Math.max(1, Math.round(Number(req.body?.totalDiamonds) || unitDiamonds * giftCount));
+
+    const sender: Submitter = {
+      userId: `sim:${uniqueId}`,
+      uniqueId,
+      nickname,
+    };
+    const result = store.handleGift(
+      { sender, giftName, giftCount, unitDiamonds, totalDiamonds },
+      true,
+    );
+    res.json({
+      result: result.action,
+      item: result.item ?? null,
+      record: result.record ?? null,
+      queuePosition: result.queuePosition ?? null,
+      state: store.getSnapshot(),
+    });
+  });
+
+  app.post('/api/gifts/clear', (_req, res) => {
+    store.clearGifts();
+    res.json({ ok: true, state: store.getSnapshot() });
   });
 
   app.post('/api/queue/add', (req, res) => {
@@ -297,6 +335,7 @@ export function startServer(options: ServerOptions = {}): Promise<RunningServer>
     if (body.confirmSeconds !== undefined) patch.confirmSeconds = Number(body.confirmSeconds);
     if (body.duplicateUserPolicy !== undefined) patch.duplicateUserPolicy = body.duplicateUserPolicy;
     if (body.autoAdvanceOnTimeout !== undefined) patch.autoAdvanceOnTimeout = Boolean(body.autoAdvanceOnTimeout);
+    if (body.giftBumpEnabled !== undefined) patch.giftBumpEnabled = Boolean(body.giftBumpEnabled);
     if (body.soundEnabled !== undefined) patch.soundEnabled = Boolean(body.soundEnabled);
     if (body.autoScrollIntervalSec !== undefined) patch.autoScrollIntervalSec = Number(body.autoScrollIntervalSec);
     if (body.queuePaused !== undefined) patch.queuePaused = Boolean(body.queuePaused);
@@ -304,6 +343,7 @@ export function startServer(options: ServerOptions = {}): Promise<RunningServer>
     if (typeof body.tiktokUsername === 'string') patch.tiktokUsername = body.tiktokUsername;
     if (typeof body.eulerApiKey === 'string') patch.eulerApiKey = body.eulerApiKey;
     if (body.clearEulerApiKey === true) patch.eulerApiKey = '';
+    if (body.onboardingCompleted !== undefined) patch.onboardingCompleted = Boolean(body.onboardingCompleted);
 
     store.updateSettings(patch);
     res.json({ settings: store.getPublicSettings(), state: store.getSnapshot() });
@@ -413,6 +453,10 @@ export function startServer(options: ServerOptions = {}): Promise<RunningServer>
 
   tiktok.on('chat', ({ sender, text }: { sender: Submitter; text: string }) => {
     store.handleChatMessage(sender, text, false);
+  });
+
+  tiktok.on('gift', (gift: IncomingGift) => {
+    store.handleGift(gift, false);
   });
 
   tiktok.on('status', (status) => {

@@ -5,9 +5,9 @@ import {
   TikTokLiveConnection,
   WebcastEvent,
 } from 'tiktok-live-connector';
-import type { WebcastChatMessage, WebcastRoomUserSeqMessage } from 'tiktok-live-connector';
+import type { WebcastChatMessage, WebcastGiftMessage, WebcastRoomUserSeqMessage } from 'tiktok-live-connector';
 import { normalizeHandle } from './commands.js';
-import type { Submitter, TikTokStatus } from './types.js';
+import type { IncomingGift, Submitter, TikTokStatus } from './types.js';
 
 function formatConnectionError(err: unknown, hasApiKey: boolean): string {
   const message = err instanceof Error ? err.message : String(err);
@@ -82,6 +82,7 @@ export class TikTokService extends EventEmitter {
       apiKey: hasApiKey ? trimmedKey : undefined,
       processInitialData: false,
       fetchRoomInfoOnConnect: true,
+      enableExtendedGiftInfo: true,
     });
     this.connection = conn;
 
@@ -103,6 +104,55 @@ export class TikTokService extends EventEmitter {
       };
 
       this.emit('chat', { sender, text });
+    });
+
+    conn.on(WebcastEvent.GIFT, (event: WebcastGiftMessage) => {
+      if (this.connection !== conn) return;
+
+      const ext = event.extendedGiftInfo as
+        | { name?: string; diamond_count?: number; type?: number; image?: { url_list?: string[] } }
+        | undefined;
+      const giftType = Number(event.gift?.type ?? ext?.type ?? 0);
+      const isStreakable = giftType === 1 || Boolean(event.gift?.combo);
+      const repeatEnd = Boolean(event.repeatEnd);
+      // For streakable gifts (e.g. Rose combos), wait for the final streak packet to avoid double-counting.
+      if (isStreakable && !repeatEnd) return;
+
+      const user = event.user;
+      const displayId = (user?.displayId || '').trim();
+      const nickname = (user?.nickname || displayId || 'viewer').trim();
+      const userId = (user?.id || '').trim();
+
+      const sender: Submitter = {
+        userId,
+        uniqueId: displayId || nickname.replace(/\s+/g, '_').toLowerCase(),
+        nickname,
+        avatarUrl: extractAvatarUrl(user),
+      };
+
+      const giftName = String(event.gift?.name || ext?.name || 'TikTok Gift').trim() || 'TikTok Gift';
+      const rawUnit = Number(event.gift?.diamondCount ?? ext?.diamond_count ?? 1);
+      const unitDiamonds = Number.isFinite(rawUnit) && rawUnit > 0 ? Math.round(rawUnit) : 1;
+      const rawCount = Number(event.repeatCount || event.comboCount || 1);
+      const giftCount = Number.isFinite(rawCount) && rawCount > 0 ? Math.round(rawCount) : 1;
+      const totalDiamonds = unitDiamonds * giftCount;
+
+      const iconCandidates = [
+        event.gift?.icon?.urlList?.[0],
+        event.gift?.image?.urlList?.[0],
+        ext?.image?.url_list?.[0],
+      ];
+      const giftIconUrl = iconCandidates.find((u) => typeof u === 'string' && u.length > 0);
+
+      const payload: IncomingGift = {
+        sender,
+        giftName,
+        giftCount,
+        unitDiamonds,
+        totalDiamonds,
+        ...(giftIconUrl ? { giftIconUrl } : {}),
+      };
+      this.emit('gift', payload);
     });
 
     conn.on(WebcastEvent.ROOM_USER, (event: WebcastRoomUserSeqMessage) => {

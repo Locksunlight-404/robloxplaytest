@@ -338,7 +338,17 @@
     const settings = state.settings;
 
     const queueKey = state.queue
-      .map((item) => [item.id, item.displayTitle, item.lookupStatus, item.robloxGame?.iconUrl || '', item.submitter?.uniqueId || ''].join(':'))
+      .map((item) =>
+        [
+          item.id,
+          item.displayTitle,
+          item.lookupStatus,
+          item.robloxGame?.iconUrl || '',
+          item.submitter?.uniqueId || '',
+          item.giftDiamonds || 0,
+          item.lastGiftName || '',
+        ].join(':'),
+      )
       .join(',');
 
     const key = [
@@ -350,6 +360,7 @@
       active?.submitter?.uniqueId || '',
       active?.timerEndsAt || '',
       active?.confirmedAt || '',
+      active?.giftDiamonds || 0,
       queueKey,
       settings.playCommand,
       settings.hereCommand,
@@ -507,7 +518,7 @@
         const visibleItems = Number.isFinite(queueLimit) ? state.queue.slice(0, queueLimit) : state.queue;
         visibleItems.forEach((item, idx) => {
           const row = document.createElement('div');
-          row.className = 'ov-queue-row';
+          row.className = 'ov-queue-row' + ((item.giftDiamonds || 0) > 0 ? ' has-gift' : '');
           row.dataset.itemId = item.id;
           if ((newlyAddedUntil.get(item.id) || 0) > nowMs) {
             row.classList.add('is-new');
@@ -530,6 +541,12 @@
           const handle = document.createElement('span');
           handle.textContent = `@${item.submitter.uniqueId}`;
           sub.appendChild(handle);
+          if ((item.giftDiamonds || 0) > 0) {
+            const giftTag = document.createElement('span');
+            giftTag.className = 'ov-q-gift';
+            giftTag.textContent = `🎁 ${Number(item.giftDiamonds).toLocaleString()} 💎`;
+            sub.appendChild(giftTag);
+          }
           if (item.lookupStatus === 'unmatched' || item.lookupStatus === 'error') {
             const tag = document.createElement('span');
             tag.className = 'ov-q-unmatched';

@@ -43,6 +43,9 @@
         <button id="copyOverlayBtn" type="button" class="btn btn-secondary" title="Copy transparent overlay URL for OBS / TikTok LIVE Studio">
           Copy OBS URL
         </button>
+        <button id="setupGuideBtn" type="button" class="btn btn-icon" title="Setup Guide" aria-label="Setup Guide">
+          ?
+        </button>
         <button id="settingsBtn" type="button" class="btn btn-icon" title="Settings" aria-label="Settings">
           ⚙
         </button>
@@ -98,6 +101,22 @@
 
           <div id="listContainer" class="list-container"></div>
         </section>
+
+        <!-- GIFT BUMPS PANEL -->
+        <section id="giftBumpsPanel" class="panel gift-panel">
+          <div class="panel-header gift-panel-header">
+            <div class="gift-panel-title">
+              <h2>Gift Bumps</h2>
+              <span id="giftCountBadge" class="count-badge">0</span>
+              <span id="giftModeBadge" class="gift-mode-badge gift-mode-off">OFF</span>
+            </div>
+            <div class="panel-actions">
+              <button id="toggleGiftBumpBtn" type="button" class="btn btn-secondary btn-sm">Enable Gift Bumps</button>
+              <button id="clearGiftsBtn" type="button" class="btn btn-ghost btn-sm hidden">Clear</button>
+            </div>
+          </div>
+          <div id="giftBumpsList" class="gift-list"></div>
+        </section>
       </section>
 
       <!-- RIGHT SIDEBAR: LIVE CHAT + SIMULATOR -->
@@ -137,6 +156,9 @@
                 <button type="button" class="chip" data-sim="!play Starfall Drift v2">!play Unmatched Game</button>
                 <button type="button" class="chip" data-sim="https://www.roblox.com/games/286090429/Arsenal">Paste Roblox URL</button>
                 <button type="button" class="chip chip-here" data-sim="!here">!here</button>
+                <button type="button" class="chip chip-gift" data-sim-gift="Rose:1:1">🎁 Rose (1💎)</button>
+                <button type="button" class="chip chip-gift" data-sim-gift="Doughnut:1:30">🎁 Doughnut (30💎)</button>
+                <button type="button" class="chip chip-gift" data-sim-gift="Galaxy:1:1000">🎁 Galaxy (1000💎)</button>
               </div>
             </div>
           </div>
@@ -230,8 +252,12 @@
           <span>Auto-advance to next game after timeout (2s pause)</span>
         </label>
         <label class="toggle-row">
+          <input id="setGiftBumpEnabled" type="checkbox" />
+          <span>Bump queued games up by TikTok gift weight (diamonds)</span>
+        </label>
+        <label class="toggle-row">
           <input id="setSoundEnabled" type="checkbox" />
-          <span>Play sound cues (new game, final 5s tick, confirmed, timeout)</span>
+          <span>Play sound cues (new game, gift bump, final 5s tick, confirmed, timeout)</span>
         </label>
 
         <div class="field">
@@ -248,6 +274,217 @@
           <button type="submit" class="btn btn-primary">Save Settings</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- FIRST-LAUNCH SETUP & EXPLANATION GUIDE MODAL -->
+  <div id="setupWizardModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="setupWizardTitle">
+    <div class="modal modal-wizard">
+      <div class="modal-header wizard-header">
+        <div class="wizard-title-row">
+          <img src="/brand-icon.svg" alt="" class="wizard-brand-icon" width="34" height="34" />
+          <div>
+            <h3 id="setupWizardTitle">Welcome to RobloxPlaytest</h3>
+            <p id="setupWizardSub" class="modal-sub">Quick 3-step setup — no TikTok login needed</p>
+          </div>
+        </div>
+        <div class="wizard-header-right">
+          <span id="wizStepBadge" class="wizard-step-badge">Step 1 of 3</span>
+          <button type="button" id="wizCloseBtn" class="btn-link" aria-label="Close setup guide">✕</button>
+        </div>
+      </div>
+
+      <div class="wizard-progress" aria-hidden="true">
+        <span id="wizProg1" class="wizard-progress-seg active"></span>
+        <span id="wizProg2" class="wizard-progress-seg"></span>
+        <span id="wizProg3" class="wizard-progress-seg"></span>
+      </div>
+
+      <div class="modal-body wizard-body">
+        <!-- STEP 1: USERNAME & AUTO-ROTATE -->
+        <section id="wizStep1" class="wizard-step">
+          <p class="wizard-intro">
+            RobloxPlaytest reads your live TikTok chat automatically, looks up each viewer's Roblox game with official artwork, and checks that they are still watching before you play.
+          </p>
+
+          <label class="field">
+            <span>What is your TikTok @username?</span>
+            <div class="handle-input-wrap wizard-handle-wrap">
+              <span class="at-prefix">@</span>
+              <input
+                id="wizUsername"
+                type="text"
+                placeholder="your_tiktok_username"
+                spellcheck="false"
+                autocomplete="off"
+              />
+            </div>
+            <small class="wizard-help">No TikTok password or sign-in required — only your public username.</small>
+          </label>
+
+          <div class="field">
+            <span>Auto-rotate to the next game when check-in times out?</span>
+            <div class="wizard-choice-grid" role="radiogroup" aria-label="Auto-rotate on timeout">
+              <label class="wizard-radio-card" for="wizAutoRotateYes">
+                <input id="wizAutoRotateYes" type="radio" name="wizAutoRotate" value="true" />
+                <div class="wizard-radio-copy">
+                  <strong>Yes, auto-rotate</strong>
+                  <span>Automatically starts the next queued game after a 2-second pause if the viewer misses check-in.</span>
+                </div>
+              </label>
+              <label class="wizard-radio-card" for="wizAutoRotateNo">
+                <input id="wizAutoRotateNo" type="radio" name="wizAutoRotate" value="false" checked />
+                <div class="wizard-radio-copy">
+                  <strong>No, wait for me</strong>
+                  <span>Keeps the timed-out card on screen so you can retry their timer or click Next manually.</span>
+                </div>
+              </label>
+            </div>
+          </div>
+
+          <div class="field">
+            <span>Allow TikTok gifts to bump viewers up the queue by gift weight?</span>
+            <div class="wizard-choice-grid" role="radiogroup" aria-label="Gift bump queue priority">
+              <label class="wizard-radio-card" for="wizGiftBumpYes">
+                <input id="wizGiftBumpYes" type="radio" name="wizGiftBump" value="true" />
+                <div class="wizard-radio-copy">
+                  <strong>Yes, bump by gift weight</strong>
+                  <span>Heavier TikTok gifts move that viewer's game higher in the queue automatically.</span>
+                </div>
+              </label>
+              <label class="wizard-radio-card" for="wizGiftBumpNo">
+                <input id="wizGiftBumpNo" type="radio" name="wizGiftBump" value="false" checked />
+                <div class="wizard-radio-copy">
+                  <strong>No, keep queue in order</strong>
+                  <span>First-come, first-served. You can enable gift bumps anytime in Settings.</span>
+                </div>
+              </label>
+            </div>
+          </div>
+
+          <div class="modal-footer wizard-footer">
+            <button type="button" id="wizSkipBtn" class="btn btn-ghost">Skip Setup</button>
+            <button type="button" id="wizNext1Btn" class="btn btn-primary">Next: Viewer Commands →</button>
+          </div>
+        </section>
+
+        <!-- STEP 2: HOW VIEWERS ENTER & CONFIRM PRESENCE -->
+        <section id="wizStep2" class="wizard-step hidden">
+          <p class="wizard-intro">
+            Here is how viewers join your playtest queue and prove they are still watching. You can customize both commands below:
+          </p>
+
+          <div class="wizard-cmd-card">
+            <div class="wizard-cmd-head">
+              <span class="wizard-cmd-num">1</span>
+              <div>
+                <h4>Users enter their game in chat</h4>
+                <p>Viewers type this command followed by their Roblox game name, <code>Game - Creator</code>, or Roblox link to join the queue.</p>
+              </div>
+            </div>
+            <div class="wizard-cmd-input-row">
+              <label class="field wizard-cmd-field">
+                <span>Join queue command</span>
+                <input id="wizPlayCmd" type="text" value="!play" spellcheck="false" autocomplete="off" required />
+              </label>
+              <div class="wizard-cmd-preview">
+                <span class="wizard-preview-label">Example in chat</span>
+                <code id="wizPlayPreview">!play Brookhaven</code>
+              </div>
+            </div>
+          </div>
+
+          <div class="wizard-cmd-card">
+            <div class="wizard-cmd-head">
+              <span class="wizard-cmd-num wizard-cmd-num-green">2</span>
+              <div>
+                <h4>Users confirm they are present</h4>
+                <p>When you start their game, a countdown runs. The viewer who requested it must type this command in chat to confirm they are still watching.</p>
+              </div>
+            </div>
+            <div class="wizard-cmd-input-row">
+              <label class="field wizard-cmd-field">
+                <span>Present check-in command</span>
+                <input id="wizHereCmd" type="text" value="!here" spellcheck="false" autocomplete="off" required />
+              </label>
+              <div class="wizard-cmd-preview">
+                <span class="wizard-preview-label">Example in chat</span>
+                <code id="wizHerePreview">!here</code>
+              </div>
+            </div>
+          </div>
+
+          <div class="modal-footer wizard-footer">
+            <button type="button" id="wizBack2Btn" class="btn btn-ghost">← Back</button>
+            <button type="button" id="wizSave2Btn" class="btn btn-primary">Save &amp; Continue →</button>
+          </div>
+        </section>
+
+        <!-- STEP 3: POP OUT WINDOW OR OBS SETUP DETAILS -->
+        <section id="wizStep3" class="wizard-step hidden">
+          <div id="wizSummaryBar" class="wizard-summary-bar"></div>
+
+          <p class="wizard-intro">
+            You're all set! Choose how you want to display the live queue on your stream:
+          </p>
+
+          <div class="wizard-display-grid">
+            <div class="wizard-display-card">
+              <div class="wizard-display-icon" aria-hidden="true">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="4" width="18" height="16" rx="2" />
+                  <path d="M3 9h18" />
+                  <path d="M9 14l2 2 4-4" />
+                </svg>
+              </div>
+              <h4>Pop Out New Window</h4>
+              <p>Opens a clean, always-on-top overlay window you can Window Capture in TikTok LIVE Studio or OBS, or keep on a second screen.</p>
+              <button type="button" id="wizPopoutChoiceBtn" class="btn btn-primary wizard-card-btn">
+                Pop Out New Window
+              </button>
+            </div>
+
+            <div class="wizard-display-card" id="wizObsCard">
+              <div class="wizard-display-icon" aria-hidden="true">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="2" y="6" width="14" height="12" rx="2" />
+                  <path d="M16 10l6-3v10l-6-3z" />
+                </svg>
+              </div>
+              <h4>OBS / Browser Source Setup</h4>
+              <p>Prefer a transparent Browser Source directly inside OBS Studio or TikTok LIVE Studio? Open the step-by-step setup details.</p>
+              <button type="button" id="wizObsChoiceBtn" class="btn btn-secondary wizard-card-btn" aria-expanded="false">
+                Get OBS Setup Details
+              </button>
+            </div>
+          </div>
+
+          <!-- ONLY SHOWN IF USER SELECTS OBS SETUP DETAILS -->
+          <div id="wizObsDetails" class="wizard-obs-details hidden">
+            <div class="wizard-obs-head">
+              <h4>OBS Studio / TikTok LIVE Studio Setup</h4>
+              <span class="wizard-obs-badge">Transparent Browser Source</span>
+            </div>
+
+            <div class="wizard-obs-url-row">
+              <input id="wizObsUrlInput" type="text" readonly aria-label="OBS Browser Source URL" />
+              <button type="button" id="wizCopyObsUrlBtn" class="btn btn-primary btn-sm">Copy URL</button>
+            </div>
+
+            <ol class="wizard-obs-steps">
+              <li>Open <strong>OBS Studio</strong> (or TikTok LIVE Studio) and click <strong>+ Add Source → Browser</strong>.</li>
+              <li>Paste the URL above into the <strong>URL</strong> box.</li>
+              <li>Set <strong>Width</strong> to <code>520</code> and <strong>Height</strong> to <code>680</code> (you can resize freely — text scales automatically).</li>
+              <li>Click <strong>OK</strong>. The transparent overlay updates live as viewers enter games and confirm with <code id="wizObsHereCmd">!here</code>.</li>
+            </ol>
+          </div>
+
+          <div class="modal-footer wizard-footer">
+            <button type="button" id="wizBack3Btn" class="btn btn-ghost">← Back</button>
+            <button type="button" id="wizFinishBtn" class="btn btn-secondary">Finish &amp; Go to Dashboard</button>
+          </div>
+        </section>
+      </div>
     </div>
   </div>
 

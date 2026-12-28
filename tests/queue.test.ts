@@ -598,4 +598,211 @@ describe('QueueStore', () => {
       store2.dispose();
     }
   });
+
+  it('triggers onboarding once for both fresh installs and upgraded state files without onboardingCompleted', () => {
+    const fakeLookup: RobloxLookupFn = async () => ({ matched: null, candidates: [], confidence: 'none' });
+
+    // 1. Fresh install starts with onboardingCompleted = false
+    const freshFile = makeTempDataFile();
+    const freshStore = new QueueStore({ dataFilePath: freshFile, robloxLookup: fakeLookup });
+    try {
+      assert.equal(freshStore.getSnapshot().settings.onboardingCompleted, false);
+      freshStore.updateSettings({
+        tiktokUsername: '@fresh_host',
+        autoAdvanceOnTimeout: true,
+        playCommand: '!req',
+        hereCommand: '!ready',
+        onboardingCompleted: true,
+      });
+      assert.equal(freshStore.getSnapshot().settings.onboardingCompleted, true);
+    } finally {
+      freshStore.dispose();
+    }
+
+    // Reloading fresh install keeps onboardingCompleted = true (never auto-shows again)
+    const freshReload = new QueueStore({ dataFilePath: freshFile, robloxLookup: fakeLookup });
+    try {
+      const s = freshReload.getSnapshot().settings;
+      assert.equal(s.onboardingCompleted, true);
+      assert.equal(s.tiktokUsername, 'fresh_host');
+      assert.equal(s.autoAdvanceOnTimeout, true);
+      assert.equal(s.playCommand, '!req');
+      assert.equal(s.hereCommand, '!ready');
+    } finally {
+      freshReload.dispose();
+    }
+
+    // 2. Upgraded state.json from an older version (has tiktokUsername, no onboardingCompleted field)
+    const legacyFile = makeTempDataFile();
+    fs.writeFileSync(
+      legacyFile,
+      JSON.stringify({
+        queue: [],
+        active: null,
+        history: [],
+        settings: {
+          playCommand: '!play',
+          hereCommand: '!here',
+          confirmSeconds: 20,
+          duplicateUserPolicy: 'ignore',
+          autoAdvanceOnTimeout: false,
+          soundEnabled: true,
+          autoScrollIntervalSec: 15,
+          queuePaused: false,
+          queuePauseNote: '',
+          tiktokUsername: 'existing_streamer',
+          eulerApiKey: '',
+        },
+      }),
+      'utf8',
+    );
+
+    const upgradedStore = new QueueStore({ dataFilePath: legacyFile, robloxLookup: fakeLookup });
+    try {
+      const s = upgradedStore.getSnapshot().settings;
+      assert.equal(s.tiktokUsername, 'existing_streamer');
+      // Must be false so upgraded users also see the guide once
+      assert.equal(s.onboardingCompleted, false);
+      upgradedStore.updateSettings({ onboardingCompleted: true });
+    } finally {
+      upgradedStore.dispose();
+    }
+
+    // After completing once, subsequent launches stay completed
+    const upgradedReload = new QueueStore({ dataFilePath: legacyFile, robloxLookup: fakeLookup });
+    try {
+      assert.equal(upgradedReload.getSnapshot().settings.onboardingCompleted, true);
+      assert.equal(upgradedReload.getSnapshot().settings.tiktokUsername, 'existing_streamer');
+    } finally {
+      upgradedReload.dispose();
+    }
+  });
+
+  it('bumps queued games by TikTok gift diamond weight, handles pre-queue gifts, and logs gift bumps', async () => {
+    const fakeLookup: RobloxLookupFn = async (q) => {
+      await delay(10);
+      if (q.toLowerCase().includes('arsenal')) {
+        const g = makeGame('Arsenal Reloaded', 111958650, 286090429);
+        return { matched: g, candidates: [g], confidence: 'exact' };
+      }
+      return { matched: null, candidates: [], confidence: 'none' };
+    };
+
+    const dataFile = makeTempDataFile();
+    const store = new QueueStore({ dataFilePath: dataFile, robloxLookup: fakeLookup });
+    try {
+      const alice = makeUser('alice', 'u-alice');
+      const bob = makeUser('bob', 'u-bob');
+      const charlie = makeUser('charlie', 'u-charlie');
+      const dana = makeUser('dana', 'u-dana');
+
+      store.handleChatMessage(alice, '!play Brookhaven');
+      store.handleChatMessage(bob, '!play Doors');
+      store.handleChatMessage(charlie, '!play Adopt Me');
+
+      // Default giftBumpEnabled = false -> gift logged in chat, queue untouched
+      const disabledRes = store.handleGift({
+        sender: charlie,
+        giftName: 'Rose',
+        giftCount: 1,
+        unitDiamonds: 1,
+        totalDiamonds: 1,
+      });
+      assert.equal(disabledRes.action, 'disabled');
+      assert.deepEqual(
+        store.getSnapshot().queue.map((i) => i.submitter.uniqueId),
+        ['alice', 'bob', 'charlie'],
+      );
+      assert.equal(store.getSnapshot().gifts.length, 0);
+
+      // Enable gift bumps
+      store.updateSettings({ giftBumpEnabled: true });
+
+      // Charlie sends 1 Rose (1 diamond) -> bumps to #1
+      const r1 = store.handleGift({
+        sender: charlie,
+        giftName: 'Rose',
+        giftCount: 1,
+        unitDiamonds: 1,
+        totalDiamonds: 1,
+      });
+      assert.equal(r1.action, 'bumped');
+      assert.equal(r1.queuePosition, 1);
+      assert.deepEqual(
+        store.getSnapshot().queue.map((i) => i.submitter.uniqueId),
+        ['charlie', 'alice', 'bob'],
+      );
+
+      // Bob sends 1 Doughnut (30 diamonds) -> overtakes Charlie to #1
+      const r2 = store.handleGift({
+        sender: bob,
+        giftName: 'Doughnut',
+        giftCount: 1,
+        unitDiamonds: 30,
+        totalDiamonds: 30,
+      });
+      assert.equal(r2.action, 'bumped');
+      assert.equal(r2.queuePosition, 1);
+      assert.deepEqual(
+        store.getSnapshot().queue.map((i) => i.submitter.uniqueId),
+        ['bob', 'charlie', 'alice'],
+      );
+
+      // Charlie stacks 50 more diamonds (total 51) -> overtakes Bob (30) to #1
+      const r3 = store.handleGift({
+        sender: charlie,
+        giftName: 'Hand Heart',
+        giftCount: 1,
+        unitDiamonds: 50,
+        totalDiamonds: 50,
+      });
+      assert.equal(r3.action, 'bumped');
+      assert.equal(r3.queuePosition, 1);
+      assert.equal(store.getSnapshot().queue[0]?.giftDiamonds, 51);
+      assert.deepEqual(
+        store.getSnapshot().queue.map((i) => i.submitter.uniqueId),
+        ['charlie', 'bob', 'alice'],
+      );
+
+      // Dana gifts 1000 diamonds BEFORE typing !play -> saved as pending, then auto-bumps on !play
+      const r4 = store.handleGift({
+        sender: dana,
+        giftName: 'Galaxy',
+        giftCount: 1,
+        unitDiamonds: 1000,
+        totalDiamonds: 1000,
+      });
+      assert.equal(r4.action, 'pending');
+      assert.equal(store.getSnapshot().gifts[0]?.applied, false);
+      assert.equal(store.getSnapshot().gifts[0]?.gameTitle, null);
+
+      store.handleChatMessage(dana, '!play Arsenal');
+      await delay(40);
+
+      const snap = store.getSnapshot();
+      assert.deepEqual(
+        snap.queue.map((i) => i.submitter.uniqueId),
+        ['dana', 'charlie', 'bob', 'alice'],
+      );
+      assert.equal(snap.queue[0]?.giftDiamonds, 1000);
+      // Pending gift record updated with resolved Roblox title!
+      assert.equal(snap.gifts[0]?.applied, true);
+      assert.equal(snap.gifts[0]?.gameTitle, 'Arsenal Reloaded');
+      assert.equal(snap.gifts[0]?.sender.uniqueId, 'dana');
+    } finally {
+      store.dispose();
+    }
+
+    // Verify persistence across reload
+    const reloaded = new QueueStore({ dataFilePath: dataFile, robloxLookup: fakeLookup });
+    try {
+      const snap = reloaded.getSnapshot();
+      assert.equal(snap.settings.giftBumpEnabled, true);
+      assert.equal(snap.gifts.length, 4);
+      assert.equal(snap.queue[0]?.submitter.uniqueId, 'dana');
+      assert.equal(snap.queue[0]?.giftDiamonds, 1000);
+    } finally {
+      reloaded.dispose();
+    }
+  });
 });

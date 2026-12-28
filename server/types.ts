@@ -38,6 +38,11 @@ export interface QueueItem {
   manualMatch?: boolean;
   featured?: boolean;
   autoConfirmHere?: boolean;
+  giftDiamonds?: number;
+  giftCount?: number;
+  lastGiftName?: string;
+  lastGiftIconUrl?: string;
+  giftedAt?: number;
   addedAt: number;
   activatedAt?: number;
   timerDurationSec?: number;
@@ -46,7 +51,7 @@ export interface QueueItem {
   finishedAt?: number;
 }
 
-export type ChatFeedKind = 'chat' | 'play' | 'here_ok' | 'here_ignored' | 'system';
+export type ChatFeedKind = 'chat' | 'play' | 'here_ok' | 'here_ignored' | 'gift' | 'system';
 
 export interface ChatFeedItem {
   id: string;
@@ -66,12 +71,14 @@ export interface AppSettings {
   confirmSeconds: number;
   duplicateUserPolicy: DuplicateUserPolicy;
   autoAdvanceOnTimeout: boolean;
+  giftBumpEnabled: boolean;
   soundEnabled: boolean;
   autoScrollIntervalSec: number;
   queuePaused: boolean;
   queuePauseNote: string;
   tiktokUsername: string;
   eulerApiKey: string;
+  onboardingCompleted: boolean;
 }
 
 export type PublicSettings = Omit<AppSettings, 'eulerApiKey'> & {
@@ -89,12 +96,47 @@ export interface TikTokStatus {
   hasApiKey: boolean;
 }
 
-export type SoundCue = 'enqueue' | 'timer_start' | 'confirm' | 'timeout';
+export type SoundCue = 'enqueue' | 'timer_start' | 'confirm' | 'timeout' | 'gift';
+
+export interface IncomingGift {
+  sender: Submitter;
+  giftName: string;
+  giftCount: number;
+  unitDiamonds: number;
+  totalDiamonds: number;
+  giftIconUrl?: string;
+}
+
+export interface GiftBumpRecord {
+  id: string;
+  timestamp: number;
+  sender: Submitter;
+  giftName: string;
+  giftCount: number;
+  unitDiamonds: number;
+  totalDiamonds: number;
+  giftIconUrl?: string;
+  gameItemId?: string;
+  gameTitle: string | null;
+  queuePosition?: number;
+  applied: boolean;
+  simulated?: boolean;
+}
+
+export interface PendingGiftCredit {
+  sender: Submitter;
+  diamonds: number;
+  giftCount: number;
+  lastGiftName: string;
+  lastGiftIconUrl?: string;
+  updatedAt: number;
+}
 
 export interface PublicSnapshot {
   queue: QueueItem[];
   active: QueueItem | null;
   history: QueueItem[];
+  gifts: GiftBumpRecord[];
   settings: PublicSettings;
   tiktok: TikTokStatus;
   chat: ChatFeedItem[];
@@ -110,6 +152,8 @@ export interface PersistedState {
   queue: QueueItem[];
   active: QueueItem | null;
   history: QueueItem[];
+  gifts?: GiftBumpRecord[];
+  pendingGifts?: PendingGiftCredit[];
   settings: AppSettings;
   usage?: UsageMetrics;
 }
