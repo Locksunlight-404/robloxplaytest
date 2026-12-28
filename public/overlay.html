@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Now Playing — Roblox Queue Overlay</title>
+  <link rel="stylesheet" href="/overlay.css" />
+</head>
+<body class="bg-dark">
+  <div id="overlayCard" class="overlay-card state-idle">
+    <div id="overlayMain" class="overlay-main"></div>
+    <div id="overlayProgress" class="overlay-progress hidden">
+      <div id="overlayProgressFill" class="overlay-progress-fill"></div>
+    </div>
+    <div id="overlayJoinBar" class="ov-join-bar hidden"></div>
+    <div id="overlayFooter" class="overlay-footer hidden"></div>
+    <div id="overlayToast" class="ov-toast hidden" aria-live="polite"></div>
+  </div>
+  <script src="/overlay.js"></script>
+</body>
+</html>

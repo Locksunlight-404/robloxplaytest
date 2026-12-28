@@ -1,0 +1,79 @@
+{
+  "name": "robloxplaytest",
+  "version": "1.0.0",
+  "description": "Open-source TikTok LIVE chat queue & mobile OBS overlay for Roblox playtesters",
+  "author": "srshendry",
+  "license": "MIT",
+  "type": "module",
+  "main": "dist/electron/main.js",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/srshendry/robloxplaytest.git"
+  },
+  "scripts": {
+    "start": "tsx server/index.ts",
+    "dev": "tsx watch server/index.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/queue.test.ts",
+    "build:app": "tsc -p tsconfig.build.json",
+    "electron:start": "npm run build:app && electron .",
+    "dist:win": "npm run build:app && electron-builder --win nsis --publish never"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11",
+    "express": "^4.21.2",
+    "tiktok-live-connector": "^2.6.0",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0",
+    "@types/node": "^22.10.2",
+    "@types/ws": "^8.5.13",
+    "electron": "^41.7.1",
+    "electron-builder": "^26.18.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  },
+  "build": {
+    "appId": "com.robloxplaytest.app",
+    "productName": "RobloxPlaytest",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "public/**/*",
+      "build/icon.ico",
+      "build/icon.png",
+      "package.json",
+      "!**/*.map"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "RobloxPlaytest-Setup.exe"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "RobloxPlaytest"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "srshendry",
+        "repo": "robloxplaytest"
+      }
+    ]
+  }
+}

@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RobloxPlaytest — TikTok LIVE to Roblox Queue</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">🎮</div>
+        <div class="brand-copy">
+          <h1>RobloxPlaytest</h1>
+          <span class="brand-sub">TikTok LIVE → Roblox</span>
+        </div>
+      </div>
+
+      <form id="connectForm" class="connect-bar" autocomplete="off">
+        <div class="handle-input-wrap">
+          <span class="at-prefix">@</span>
+          <input
+            id="tiktokUsernameInput"
+            type="text"
+            placeholder="tiktok_username"
+            spellcheck="false"
+            aria-label="TikTok username"
+          />
+        </div>
+        <button id="connectBtn" type="submit" class="btn btn-primary">Connect</button>
+        <div id="statusPill" class="status-pill status-disconnected">
+          <span class="status-dot"></span>
+          <span id="statusText">Offline</span>
+        </div>
+      </form>
+
+      <div class="topbar-actions">
+        <button id="popoutBtn" type="button" class="btn btn-secondary" title="Open compact Current Game window">
+          Pop-Out Window
+        </button>
+        <button id="copyOverlayBtn" type="button" class="btn btn-secondary" title="Copy transparent overlay URL for OBS / TikTok LIVE Studio">
+          Copy OBS URL
+        </button>
+        <button id="settingsBtn" type="button" class="btn btn-icon" title="Settings" aria-label="Settings">
+          ⚙
+        </button>
+      </div>
+    </header>
+
+    <div id="errorBanner" class="error-banner hidden" role="alert">
+      <span id="errorBannerText"></span>
+      <button id="errorBannerClose" type="button" class="btn-link" aria-label="Dismiss">✕</button>
+    </div>
+
+    <main class="layout">
+      <section class="main-col">
+        <!-- CURRENT GAME HERO CARD -->
+        <section id="heroCard" class="hero-card hero-idle" aria-live="polite">
+          <div id="heroContent"></div>
+        </section>
+
+        <!-- QUEUE & HISTORY PANEL -->
+        <section class="panel queue-panel">
+          <div class="panel-header">
+            <div class="tabs" role="tablist">
+              <button id="tabQueue" class="tab active" type="button" role="tab" aria-selected="true">
+                Queue <span id="queueCountBadge" class="count-badge">0</span>
+              </button>
+              <button id="tabHistory" class="tab" type="button" role="tab" aria-selected="false">
+                History <span id="historyCountBadge" class="count-badge">0</span>
+              </button>
+            </div>
+            <div class="panel-actions">
+              <button id="pauseQueueBtn" type="button" class="btn btn-secondary btn-sm">Pause New Entries</button>
+              <button id="openAddGameBtn" type="button" class="btn btn-secondary btn-sm">+ Add Game</button>
+              <button id="clearScopeBtn" type="button" class="btn btn-ghost btn-sm">Clear Queue</button>
+            </div>
+          </div>
+
+          <div id="pausedBanner" class="paused-banner hidden">
+            <div class="paused-banner-info">
+              <span class="paused-badge">QUEUE PAUSED</span>
+              <span class="paused-text">New !play entries are blocked (!here still works)</span>
+            </div>
+            <form id="pauseNoteForm" class="paused-note-form" autocomplete="off">
+              <input
+                id="pauseNoteInput"
+                type="text"
+                maxlength="80"
+                placeholder='Optional popup note (e.g. "Last 3 games!")'
+                aria-label="Queue pause note"
+              />
+              <button type="submit" class="btn btn-secondary btn-sm">Set Note</button>
+            </form>
+          </div>
+
+          <div id="listContainer" class="list-container"></div>
+        </section>
+      </section>
+
+      <!-- RIGHT SIDEBAR: LIVE CHAT + SIMULATOR -->
+      <aside class="sidebar">
+        <section class="panel chat-panel">
+          <div class="panel-header">
+            <div class="panel-title-wrap">
+              <h2>Live Chat Feed</h2>
+              <span class="cmd-hint" id="cmdHint">!play &lt;game&gt; · !here</span>
+            </div>
+            <span id="wsBadge" class="ws-badge ws-connecting">WS…</span>
+          </div>
+
+          <div id="chatFeed" class="chat-feed"></div>
+          <button id="chatJumpBtn" type="button" class="chat-jump-btn hidden">↓ Latest messages</button>
+
+          <div class="simulator-box">
+            <div class="simulator-header">
+              <button id="simToggleBtn" type="button" class="sim-toggle" aria-expanded="false">
+                <span>Test Chat Simulator</span>
+                <span id="simChevron">▸</span>
+              </button>
+              <button id="simUseActiveBtn" type="button" class="btn-link small-link" title="Copy active submitter username">
+                Use Active User
+              </button>
+            </div>
+            <div id="simBody" class="sim-body hidden">
+              <div class="sim-row">
+                <input id="simUserInput" type="text" placeholder="@tester1" value="tester1" spellcheck="false" />
+                <input id="simMsgInput" type="text" placeholder="!play Brookhaven" spellcheck="false" />
+                <button id="simSendBtn" type="button" class="btn btn-primary btn-sm">Send</button>
+              </div>
+              <div class="sim-quick">
+                <button type="button" class="chip" data-sim="!play Brookhaven">!play Brookhaven</button>
+                <button type="button" class="chip" data-sim="!play Doors">!play Doors</button>
+                <button type="button" class="chip" data-sim="!play Adopt Me">!play Adopt Me</button>
+                <button type="button" class="chip" data-sim="!play Starfall Drift v2">!play Unmatched Game</button>
+                <button type="button" class="chip" data-sim="https://www.roblox.com/games/286090429/Arsenal">Paste Roblox URL</button>
+                <button type="button" class="chip chip-here" data-sim="!here">!here</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <!-- ADD GAME MODAL -->
+  <div id="addGameModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="addGameModalTitle">
+    <div class="modal modal-sm">
+      <div class="modal-header">
+        <h3 id="addGameModalTitle">Add Game to Queue</h3>
+        <button type="button" class="btn-link close-modal" data-close="addGameModal" aria-label="Close">✕</button>
+      </div>
+      <form id="addGameForm" class="modal-body">
+        <label class="field">
+          <span>Game name or Roblox URL / Place ID</span>
+          <input id="addGameQueryInput" type="text" placeholder="e.g. Brookhaven, Game - Creator, or Roblox URL" required />
+        </label>
+        <label class="field">
+          <span>Submitted by (@username)</span>
+          <input id="addGameUserInput" type="text" placeholder="streamer" value="streamer" />
+        </label>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost close-modal" data-close="addGameModal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Add to Queue</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ROBLOX GAME PICKER MODAL -->
+  <div id="matchModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="matchModalTitle">
+    <div class="modal modal-lg">
+      <div class="modal-header">
+        <div>
+          <h3 id="matchModalTitle">Match Roblox Game</h3>
+          <p id="matchModalSubtitle" class="modal-sub"></p>
+        </div>
+        <button type="button" class="btn-link close-modal" data-close="matchModal" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <form id="matchSearchForm" class="match-search-row">
+          <input id="matchSearchInput" type="text" placeholder='Search "Game - Creator", game name, Place ID, or Roblox URL...' />
+          <button type="submit" class="btn btn-primary">Search</button>
+          <button id="matchClearBtn" type="button" class="btn btn-ghost">Keep Custom Title</button>
+        </form>
+        <div id="matchResults" class="match-results"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SETTINGS MODAL -->
+  <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="settingsModalTitle">Queue Settings</h3>
+        <button type="button" class="btn-link close-modal" data-close="settingsModal" aria-label="Close">✕</button>
+      </div>
+      <form id="settingsForm" class="modal-body">
+        <div class="form-grid">
+          <label class="field">
+            <span>Add Game Command</span>
+            <input id="setPlayCmd" type="text" placeholder="!play" required />
+          </label>
+          <label class="field">
+            <span>Check-In Command</span>
+            <input id="setHereCmd" type="text" placeholder="!here" required />
+          </label>
+          <label class="field">
+            <span>Check-In Timer (seconds)</span>
+            <input id="setConfirmSec" type="number" min="5" max="120" required />
+          </label>
+          <label class="field">
+            <span>Same Viewer Policy</span>
+            <select id="setDupPolicy">
+              <option value="ignore">Ignore duplicates (1 game in queue)</option>
+              <option value="replace">Replace their queued game</option>
+              <option value="allow">Allow multiple entries</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Popup Auto-Scroll Every (sec, 0 = off)</span>
+            <input id="setAutoScrollSec" type="number" min="0" max="120" required />
+          </label>
+        </div>
+
+        <label class="toggle-row">
+          <input id="setAutoAdvance" type="checkbox" />
+          <span>Auto-advance to next game after timeout (2s pause)</span>
+        </label>
+        <label class="toggle-row">
+          <input id="setSoundEnabled" type="checkbox" />
+          <span>Play sound cues (new game, final 5s tick, confirmed, timeout)</span>
+        </label>
+
+        <div class="field">
+          <span id="eulerKeyLabel">Optional EulerStream API Key (only needed if TikTok rate-limits)</span>
+          <input id="setEulerKey" type="password" placeholder="Leave blank to keep current / use free signer" autocomplete="off" />
+          <label id="clearEulerWrap" class="toggle-row small-toggle hidden">
+            <input id="setClearEuler" type="checkbox" />
+            <span>Remove saved EulerStream API key</span>
+          </label>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost close-modal" data-close="settingsModal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Settings</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
