@@ -76,7 +76,12 @@ describe('roblox helpers', () => {
       extractPlaceId('https://www.roblox.com/games/4924922222/Brookhaven-RP'),
       4924922222,
     );
+    assert.equal(
+      extractPlaceId('https://create.roblox.com/dashboard/creations/experiences/10792915337/overview'),
+      10792915337,
+    );
     assert.equal(extractPlaceId('4924922222'), 4924922222);
+    assert.equal(extractPlaceId('10792915337'), 10792915337);
     assert.equal(extractPlaceId('My Game 123456789'), 123456789);
     assert.equal(extractPlaceId('Dyno Drive'), null);
   });

@@ -9,6 +9,12 @@
   let ws = null;
   let wsReconnectTimer = null;
   let matchModalItemId = null;
+  let matchSearchQuery = '';
+  let matchSearchPage = 0;
+  let matchSearchSessionId = '';
+  let matchSearchHasNext = false;
+  let matchSearchHasPrev = false;
+  let matchSearchLoading = false;
   let lastTickSecond = null;
   let audioCtx = null;
   let lastActiveRenderKey = '';
@@ -27,6 +33,7 @@
     statusText: document.getElementById('statusText'),
     popoutBtn: document.getElementById('popoutBtn'),
     copyOverlayBtn: document.getElementById('copyOverlayBtn'),
+    openMobileBtn: document.getElementById('openMobileBtn'),
     setupGuideBtn: document.getElementById('setupGuideBtn'),
     settingsBtn: document.getElementById('settingsBtn'),
     errorBanner: document.getElementById('errorBanner'),
@@ -72,6 +79,10 @@
     matchSearchInput: document.getElementById('matchSearchInput'),
     matchClearBtn: document.getElementById('matchClearBtn'),
     matchResults: document.getElementById('matchResults'),
+    matchPagination: document.getElementById('matchPagination'),
+    matchPrevBtn: document.getElementById('matchPrevBtn'),
+    matchPageInfo: document.getElementById('matchPageInfo'),
+    matchNextBtn: document.getElementById('matchNextBtn'),
     settingsModal: document.getElementById('settingsModal'),
     settingsForm: document.getElementById('settingsForm'),
     setPlayCmd: document.getElementById('setPlayCmd'),
@@ -81,11 +92,19 @@
     setAutoAdvance: document.getElementById('setAutoAdvance'),
     setGiftBumpEnabled: document.getElementById('setGiftBumpEnabled'),
     setSoundEnabled: document.getElementById('setSoundEnabled'),
+    setAnonymousTelemetry: document.getElementById('setAnonymousTelemetry'),
     setAutoScrollSec: document.getElementById('setAutoScrollSec'),
     setEulerKey: document.getElementById('setEulerKey'),
     eulerKeyLabel: document.getElementById('eulerKeyLabel'),
     clearEulerWrap: document.getElementById('clearEulerWrap'),
     setClearEuler: document.getElementById('setClearEuler'),
+    mobileLinkModal: document.getElementById('mobileLinkModal'),
+    mobileQrImg: document.getElementById('mobileQrImg'),
+    mobileUrlInput: document.getElementById('mobileUrlInput'),
+    copyMobileUrlBtn: document.getElementById('copyMobileUrlBtn'),
+    mobileIpWrap: document.getElementById('mobileIpWrap'),
+    mobileIpSelect: document.getElementById('mobileIpSelect'),
+    openMobilePreviewLink: document.getElementById('openMobilePreviewLink'),
     setupWizardModal: document.getElementById('setupWizardModal'),
     wizCloseBtn: document.getElementById('wizCloseBtn'),
     wizStepBadge: document.getElementById('wizStepBadge'),
@@ -274,16 +293,57 @@
     return null;
   }
 
-  function copyAskForUrlPrompt(item) {
-    const playCmd = state?.settings?.playCommand || '!play';
-    const promptText = `@${item.submitter.uniqueId} I couldn't find "${item.rawQuery}" on Roblox — please paste the Roblox URL, Place ID, or reply with "${playCmd} Game Name - Creator" in chat!`;
+  async function copyTextToClipboard(text) {
     if (navigator.clipboard?.writeText) {
-      navigator.clipboard
-        .writeText(promptText)
-        .then(() => showToast(`Copied chat prompt for @${item.submitter.uniqueId}`))
-        .catch(() => window.prompt('Copy this message to TikTok chat:', promptText));
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        // Fall through to execCommand copy below (safe in Electron).
+      }
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      ta.style.pointerEvents = 'none';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      return Boolean(ok);
+    } catch {
+      return false;
+    }
+  }
+
+  async function copyAskForUrlPrompt(item) {
+    const playCmd = state?.settings?.playCommand || '!play';
+    const fallbackPrompt = `@${item.submitter.uniqueId} I couldn't find "${item.rawQuery}" on Roblox — please paste the Roblox URL, Place/Experience ID, or reply with "${playCmd} Game Name - Creator" in chat!`;
+    let promptText = fallbackPrompt;
+    let overlayNotified = false;
+
+    try {
+      const data = await api(`/api/queue/${encodeURIComponent(item.id)}/ask-url`, {
+        method: 'POST',
+      });
+      if (data?.promptText) promptText = data.promptText;
+      overlayNotified = true;
+    } catch {
+      // Still copy prompt to clipboard even if the API call failed.
+    }
+
+    const copied = await copyTextToClipboard(promptText);
+    if (overlayNotified && copied) {
+      showToast(`Asked @${item.submitter.uniqueId} for URL (shown on overlay & copied!)`);
+    } else if (overlayNotified) {
+      showToast(`Asked @${item.submitter.uniqueId} for URL (shown on overlay & chat)`);
+    } else if (copied) {
+      showToast(`Copied chat prompt for @${item.submitter.uniqueId}`);
     } else {
-      window.prompt('Copy this message to TikTok chat:', promptText);
+      showError(`Ask @${item.submitter.uniqueId} in chat: ${promptText}`);
     }
   }
 
@@ -423,6 +483,7 @@
       active.robloxGame?.playerCount ?? '',
       active.timerEndsAt || '',
       active.confirmedAt || '',
+      active.urlRequestedAt || 0,
       active.giftDiamonds || 0,
       nextItem?.displayTitle || '',
       settings.hereCommand,
@@ -477,7 +538,9 @@
       if (active.lookupStatus === 'unmatched') {
         const um = document.createElement('span');
         um.className = 'state-badge badge-unmatched';
-        um.textContent = 'No exact Roblox match — click Match Game';
+        um.textContent = active.urlRequestedAt
+          ? 'Asked viewer for URL ✓ — waiting for link or click Match Game'
+          : 'No exact Roblox match — click Match Game';
         stateRow.appendChild(um);
       } else if (active.lookupStatus === 'loading') {
         const ld = document.createElement('span');
@@ -647,9 +710,11 @@
         const askBtn = document.createElement('button');
         askBtn.type = 'button';
         askBtn.className = 'btn btn-secondary';
-        askBtn.textContent = 'Ask for URL';
-        askBtn.title = `Copy a message asking @${active.submitter.uniqueId} for the Roblox link or Place ID`;
-        askBtn.addEventListener('click', () => copyAskForUrlPrompt(active));
+        askBtn.textContent = active.urlRequestedAt ? 'Ask for URL Again' : 'Ask for URL';
+        askBtn.title = `Show URL prompt on overlay and copy chat message for @${active.submitter.uniqueId}`;
+        askBtn.addEventListener('click', () => {
+          void copyAskForUrlPrompt(active);
+        });
         actions.appendChild(askBtn);
       }
 
@@ -1447,27 +1512,44 @@
 
   el.wizCopyObsUrlBtn.addEventListener('click', async () => {
     const url = `${location.origin}/overlay?bg=transparent`;
-    try {
-      await navigator.clipboard.writeText(url);
+    const copied = await copyTextToClipboard(url);
+    if (copied) {
       el.wizCopyObsUrlBtn.textContent = '✓ Copied!';
       showToast('Copied OBS overlay URL!');
       setTimeout(() => {
         el.wizCopyObsUrlBtn.textContent = 'Copy URL';
       }, 2000);
-    } catch {
+    } else {
       el.wizObsUrlInput.select();
-      window.prompt('Copy this OBS / TikTok LIVE Studio Browser Source URL:', url);
+      showToast('Selected OBS overlay URL — press Ctrl+C to copy');
     }
   });
 
   // Match Picker Modal
+  function updateMatchPagination(countOnPage) {
+    const showBar = matchSearchHasPrev || matchSearchHasNext || matchSearchPage > 0;
+    el.matchPagination.classList.toggle('hidden', !showBar);
+    el.matchPrevBtn.disabled = matchSearchLoading || !matchSearchHasPrev;
+    el.matchNextBtn.disabled = matchSearchLoading || !matchSearchHasNext;
+    const startIdx = matchSearchPage * 8 + 1;
+    const endIdx = matchSearchPage * 8 + Math.max(0, countOnPage);
+    el.matchPageInfo.textContent =
+      countOnPage > 0
+        ? `Page ${matchSearchPage + 1} · Results ${startIdx}–${endIdx}`
+        : `Page ${matchSearchPage + 1}`;
+  }
+
   function renderMatchCandidates(candidates) {
     el.matchResults.innerHTML = '';
     if (!candidates || candidates.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'empty-state';
-      empty.textContent = 'No Roblox games found for that query. Try a shorter name or paste a Roblox Place ID / URL.';
+      empty.textContent =
+        matchSearchPage > 0
+          ? 'No more Roblox games on this page. Click Previous or try searching "Game Name - Creator".'
+          : 'No Roblox games found for that query. Try "Game Name - Creator" or paste a Roblox Place ID / URL.';
       el.matchResults.appendChild(empty);
+      updateMatchPagination(0);
       return;
     }
 
@@ -1498,6 +1580,7 @@
       const sub = document.createElement('div');
       sub.className = 'match-option-sub';
       const parts = [];
+      if (game.creatorName) parts.push(`by ${game.creatorName}`);
       if (typeof game.playerCount === 'number') parts.push(formatPlayers(game.playerCount));
       parts.push(`Place ${game.rootPlaceId}`);
       sub.textContent = parts.join(' · ');
@@ -1505,39 +1588,91 @@
       btn.appendChild(meta);
       el.matchResults.appendChild(btn);
     });
+    updateMatchPagination(candidates.length);
   }
 
   function openMatchModal(item) {
     matchModalItemId = item.id;
+    matchSearchQuery = item.rawQuery;
+    matchSearchPage = 0;
+    matchSearchSessionId = '';
+    matchSearchHasNext = false;
+    matchSearchHasPrev = false;
     el.matchModalSubtitle.textContent = `Viewer typed "${item.rawQuery}" (@${item.submitter.uniqueId})`;
     el.matchSearchInput.value = item.rawQuery;
-    renderMatchCandidates(item.candidates || []);
-    openModal('matchModal');
-    if (!item.candidates || item.candidates.length === 0) {
-      runMatchSearch(item.rawQuery);
+    if (item.candidates && item.candidates.length > 0) {
+      renderMatchCandidates(item.candidates);
     }
+    openModal('matchModal');
+    // Fetch live paginated results so the Next button is ready immediately
+    void runMatchSearch(item.rawQuery, 0, true);
   }
 
-  async function runMatchSearch(query) {
+  async function runMatchSearch(query, page = 0, keepExistingWhileLoading = false) {
     const q = query.trim();
     if (!q) return;
-    el.matchResults.innerHTML = '';
-    const loading = document.createElement('div');
-    loading.className = 'empty-state';
-    loading.textContent = 'Searching Roblox…';
-    el.matchResults.appendChild(loading);
+
+    const isNewQuery = q.toLowerCase() !== matchSearchQuery.toLowerCase();
+    if (isNewQuery) {
+      matchSearchQuery = q;
+      matchSearchSessionId = '';
+      page = 0;
+    }
+    matchSearchPage = Math.max(0, page);
+    matchSearchLoading = true;
+    el.matchPrevBtn.disabled = true;
+    el.matchNextBtn.disabled = true;
+
+    if (!keepExistingWhileLoading) {
+      el.matchResults.innerHTML = '';
+      const loading = document.createElement('div');
+      loading.className = 'empty-state';
+      loading.textContent = `Searching Roblox (Page ${matchSearchPage + 1})…`;
+      el.matchResults.appendChild(loading);
+    }
 
     try {
-      const data = await fetch(`/api/roblox/search?q=${encodeURIComponent(q)}`).then((r) => r.json());
+      const params = new URLSearchParams({
+        q,
+        page: String(matchSearchPage),
+        pageSize: '8',
+      });
+      if (matchSearchSessionId) {
+        params.set('sessionId', matchSearchSessionId);
+      }
+      const data = await fetch(`/api/roblox/search?${params.toString()}`).then((r) => r.json());
+      if (matchSearchQuery.toLowerCase() !== q.toLowerCase()) return;
+      matchSearchSessionId = data.sessionId || matchSearchSessionId;
+      matchSearchHasNext = Boolean(data.hasNext);
+      matchSearchHasPrev = Boolean(data.hasPrev);
+      matchSearchLoading = false;
       renderMatchCandidates(data.candidates || []);
     } catch {
-      renderMatchCandidates([]);
+      matchSearchLoading = false;
+      matchSearchHasNext = false;
+      matchSearchHasPrev = matchSearchPage > 0;
+      if (!keepExistingWhileLoading) {
+        renderMatchCandidates([]);
+      } else {
+        updateMatchPagination(el.matchResults.querySelectorAll('.match-option').length);
+      }
     }
   }
 
   el.matchSearchForm.addEventListener('submit', (e) => {
     e.preventDefault();
-    runMatchSearch(el.matchSearchInput.value);
+    matchSearchSessionId = '';
+    void runMatchSearch(el.matchSearchInput.value, 0, false);
+  });
+
+  el.matchPrevBtn.addEventListener('click', () => {
+    if (matchSearchLoading || matchSearchPage <= 0) return;
+    void runMatchSearch(matchSearchQuery || el.matchSearchInput.value, matchSearchPage - 1, false);
+  });
+
+  el.matchNextBtn.addEventListener('click', () => {
+    if (matchSearchLoading || !matchSearchHasNext) return;
+    void runMatchSearch(matchSearchQuery || el.matchSearchInput.value, matchSearchPage + 1, false);
   });
 
   el.matchClearBtn.addEventListener('click', () => {
@@ -1590,11 +1725,67 @@
 
   el.copyOverlayBtn.addEventListener('click', async () => {
     const url = `${location.origin}/overlay?bg=transparent`;
-    try {
-      await navigator.clipboard.writeText(url);
+    const copied = await copyTextToClipboard(url);
+    if (copied) {
       showToast('Copied OBS overlay URL!');
+    } else {
+      showError(`Copy OBS Browser Source URL: ${url}`);
+    }
+  });
+
+  // Open on Local Mobile Modal
+  async function loadMobileNetworkInfo(selectedIp = '') {
+    try {
+      const qs = selectedIp ? `?ip=${encodeURIComponent(selectedIp)}` : '';
+      const data = await fetch(`/api/network-info${qs}`).then((r) => r.json());
+      const url = data.primaryUrl || `${location.origin}/mobile`;
+      el.mobileUrlInput.value = url;
+      el.openMobilePreviewLink.href = '/mobile';
+      if (data.qrDataUrl) {
+        el.mobileQrImg.src = data.qrDataUrl;
+      }
+
+      const addrs = Array.isArray(data.addresses) ? data.addresses : [];
+      if (addrs.length > 1) {
+        el.mobileIpWrap.classList.remove('hidden');
+        if (el.mobileIpSelect.options.length !== addrs.length) {
+          el.mobileIpSelect.innerHTML = '';
+          addrs.forEach((a) => {
+            const opt = document.createElement('option');
+            opt.value = a.address;
+            opt.textContent = `${a.name} — ${a.address}`;
+            el.mobileIpSelect.appendChild(opt);
+          });
+        }
+        el.mobileIpSelect.value = data.selectedAddress || addrs[0].address;
+      } else {
+        el.mobileIpWrap.classList.add('hidden');
+      }
     } catch {
-      window.prompt('Copy this OBS / TikTok LIVE Studio Browser Source URL:', url);
+      el.mobileUrlInput.value = `${location.origin}/mobile`;
+      el.mobileIpWrap.classList.add('hidden');
+    }
+  }
+
+  el.openMobileBtn.addEventListener('click', () => {
+    openModal('mobileLinkModal');
+    void loadMobileNetworkInfo();
+  });
+
+  el.mobileIpSelect.addEventListener('change', () => {
+    void loadMobileNetworkInfo(el.mobileIpSelect.value);
+  });
+
+  el.copyMobileUrlBtn.addEventListener('click', async () => {
+    const url = el.mobileUrlInput.value.trim();
+    if (!url) return;
+    const copied = await copyTextToClipboard(url);
+    if (copied) {
+      el.copyMobileUrlBtn.textContent = '✓ Copied';
+      showToast('Copied local mobile URL!');
+      setTimeout(() => {
+        el.copyMobileUrlBtn.textContent = 'Copy';
+      }, 2000);
     }
   });
 
@@ -1679,6 +1870,7 @@
     el.setAutoAdvance.checked = Boolean(s.autoAdvanceOnTimeout);
     el.setGiftBumpEnabled.checked = Boolean(s.giftBumpEnabled);
     el.setSoundEnabled.checked = Boolean(s.soundEnabled);
+    el.setAnonymousTelemetry.checked = s.anonymousTelemetry !== false;
     el.setAutoScrollSec.value = String(s.autoScrollIntervalSec ?? 15);
     el.setEulerKey.value = '';
     el.setClearEuler.checked = false;
@@ -1699,6 +1891,7 @@
       autoAdvanceOnTimeout: el.setAutoAdvance.checked,
       giftBumpEnabled: el.setGiftBumpEnabled.checked,
       soundEnabled: el.setSoundEnabled.checked,
+      anonymousTelemetry: el.setAnonymousTelemetry.checked,
       autoScrollIntervalSec: Number(el.setAutoScrollSec.value),
     };
     const newKey = el.setEulerKey.value.trim();

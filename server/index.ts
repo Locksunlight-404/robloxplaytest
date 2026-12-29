@@ -1,13 +1,15 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
+import QRCode from 'qrcode';
 import { WebSocket, WebSocketServer } from 'ws';
 import { normalizeHandle } from './commands.js';
 import { QueueStore } from './queueStore.js';
-import { searchRobloxGames } from './roblox.js';
+import { searchRobloxGames, searchRobloxGamesPaged } from './roblox.js';
 import { TikTokService } from './tiktokService.js';
 import type { AppSettings, IncomingGift, RobloxGameMatch, SoundCue, Submitter } from './types.js';
 
@@ -26,6 +28,47 @@ export interface RunningServer {
   store: QueueStore;
   tiktok: TikTokService;
   close: () => Promise<void>;
+}
+
+interface LanAddressInfo {
+  name: string;
+  address: string;
+  url: string;
+  score: number;
+}
+
+function getLocalLanAddresses(port: number): LanAddressInfo[] {
+  const ifaces = os.networkInterfaces();
+  const list: LanAddressInfo[] = [];
+
+  for (const [name, entries] of Object.entries(ifaces)) {
+    if (!entries) continue;
+    for (const entry of entries) {
+      if (entry.family !== 'IPv4' || entry.internal) continue;
+      const addr = entry.address;
+      if (!addr || addr.startsWith('169.254.')) continue;
+
+      let score = 0;
+      const lower = name.toLowerCase();
+      if (/wi-?fi|wlan|wireless/i.test(lower)) score += 30;
+      else if (/ethernet|en\d|eth\d/i.test(lower)) score += 25;
+      if (/vethernet|wsl|hyper-v|docker|vmware|virtualbox|vbox|tailscale|zerotier|hamachi|bluetooth/i.test(lower)) {
+        score -= 50;
+      }
+      if (addr.startsWith('192.168.')) score += 20;
+      else if (addr.startsWith('10.')) score += 15;
+      else if (/^172\.(1[6-9]|2\d|3[01])\./.test(addr)) score += 10;
+
+      list.push({
+        name,
+        address: addr,
+        url: `http://${addr}:${port}/mobile`,
+        score,
+      });
+    }
+  }
+
+  return list.sort((a, b) => b.score - a.score || a.address.localeCompare(b.address));
 }
 
 function findChromiumBrowser(): string | null {
@@ -75,6 +118,43 @@ export function startServer(options: ServerOptions = {}): Promise<RunningServer>
   app.get('/overlay', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.sendFile(path.join(publicDir, 'overlay.html'));
+  });
+
+  app.get('/mobile', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.sendFile(path.join(publicDir, 'mobile.html'));
+  });
+
+  app.get('/api/network-info', async (req, res) => {
+    const addresses = getLocalLanAddresses(port);
+    const requestedIp = typeof req.query.ip === 'string' ? req.query.ip.trim() : '';
+    const selected =
+      addresses.find((a) => a.address === requestedIp) ??
+      addresses[0] ?? {
+        name: 'Localhost',
+        address: 'localhost',
+        url: `http://localhost:${port}/mobile`,
+        score: 0,
+      };
+
+    let qrDataUrl = '';
+    try {
+      qrDataUrl = await QRCode.toDataURL(selected.url, {
+        width: 240,
+        margin: 2,
+        color: { dark: '#0b0e14', light: '#ffffff' },
+      });
+    } catch {
+      qrDataUrl = '';
+    }
+
+    res.json({
+      port,
+      selectedAddress: selected.address,
+      primaryUrl: selected.url,
+      qrDataUrl,
+      addresses: addresses.map(({ name, address, url }) => ({ name, address, url })),
+    });
   });
 
   app.get('/api/health', (_req, res) => {
@@ -244,6 +324,15 @@ export function startServer(options: ServerOptions = {}): Promise<RunningServer>
     res.json({ item, state: store.getSnapshot() });
   });
 
+  app.post('/api/queue/:id/ask-url', (req, res) => {
+    const result = store.requestUrlForItem(req.params.id);
+    if (!result) {
+      res.status(404).json({ error: 'Game item not found.' });
+      return;
+    }
+    res.json({ item: result.item, promptText: result.promptText, state: store.getSnapshot() });
+  });
+
   app.delete('/api/queue/:id', (req, res) => {
     const ok = store.removeQueued(req.params.id);
     if (!ok) {
@@ -337,6 +426,7 @@ export function startServer(options: ServerOptions = {}): Promise<RunningServer>
     if (body.autoAdvanceOnTimeout !== undefined) patch.autoAdvanceOnTimeout = Boolean(body.autoAdvanceOnTimeout);
     if (body.giftBumpEnabled !== undefined) patch.giftBumpEnabled = Boolean(body.giftBumpEnabled);
     if (body.soundEnabled !== undefined) patch.soundEnabled = Boolean(body.soundEnabled);
+    if (body.anonymousTelemetry !== undefined) patch.anonymousTelemetry = Boolean(body.anonymousTelemetry);
     if (body.autoScrollIntervalSec !== undefined) patch.autoScrollIntervalSec = Number(body.autoScrollIntervalSec);
     if (body.queuePaused !== undefined) patch.queuePaused = Boolean(body.queuePaused);
     if (typeof body.queuePauseNote === 'string') patch.queuePauseNote = body.queuePauseNote;
@@ -423,9 +513,28 @@ export function startServer(options: ServerOptions = {}): Promise<RunningServer>
   app.get('/api/roblox/search', async (req, res) => {
     const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
     if (!q) {
-      res.json({ matched: null, candidates: [], confidence: 'none' });
+      res.json({
+        matched: null,
+        candidates: [],
+        confidence: 'none',
+        page: 0,
+        pageSize: 8,
+        hasNext: false,
+        hasPrev: false,
+        sessionId: '',
+      });
       return;
     }
+
+    if (req.query.page !== undefined || req.query.sessionId !== undefined) {
+      const page = Number(req.query.page) || 0;
+      const pageSize = Number(req.query.pageSize) || 8;
+      const sessionId = typeof req.query.sessionId === 'string' ? req.query.sessionId : undefined;
+      const result = await searchRobloxGamesPaged(q, { page, pageSize, sessionId });
+      res.json(result);
+      return;
+    }
+
     const result = await searchRobloxGames(q);
     res.json(result);
   });
@@ -484,14 +593,16 @@ export function startServer(options: ServerOptions = {}): Promise<RunningServer>
 
   return new Promise<RunningServer>((resolve, reject) => {
     server.once('error', reject);
-    server.listen(port, () => {
+    server.listen(port, '0.0.0.0', () => {
       server.off('error', reject);
+      const lan = getLocalLanAddresses(port)[0];
       console.log('');
       console.log('====================================================');
       console.log('  RobloxPlaytest is running!');
       console.log(`  Dashboard:       http://localhost:${port}`);
       console.log(`  Overlay Window:  http://localhost:${port}/overlay?bg=transparent`);
       console.log(`  Pop-Out Window:  http://localhost:${port}/overlay?bg=dark`);
+      console.log(`  Mobile Remote:   ${lan ? lan.url : `http://localhost:${port}/mobile`}`);
       console.log('====================================================');
       console.log('');
       resolve({ port, server, store, tiktok, close });

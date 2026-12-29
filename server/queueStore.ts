@@ -60,6 +60,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoAdvanceOnTimeout: false,
   giftBumpEnabled: false,
   soundEnabled: true,
+  anonymousTelemetry: true,
   autoScrollIntervalSec: 15,
   queuePaused: false,
   queuePauseNote: '',
@@ -136,6 +137,7 @@ export class QueueStore extends EventEmitter {
       autoAdvanceOnTimeout: Boolean(raw?.autoAdvanceOnTimeout),
       giftBumpEnabled: Boolean(raw?.giftBumpEnabled),
       soundEnabled: raw?.soundEnabled === undefined ? true : Boolean(raw.soundEnabled),
+      anonymousTelemetry: raw?.anonymousTelemetry === undefined ? true : Boolean(raw.anonymousTelemetry),
       autoScrollIntervalSec,
       queuePaused: Boolean(raw?.queuePaused),
       queuePauseNote: typeof raw?.queuePauseNote === 'string' ? raw.queuePauseNote.trim().slice(0, 80) : '',
@@ -362,6 +364,7 @@ export class QueueStore extends EventEmitter {
             item.robloxGame = result.matched;
             item.displayTitle = result.matched.name;
             item.lookupStatus = 'matched';
+            delete item.urlRequestedAt;
             this.syncGiftRecordTitles(item.id, item.displayTitle);
             if (options.fromFollowUp) {
               this.pushChat(
@@ -1125,6 +1128,7 @@ export class QueueStore extends EventEmitter {
       item.robloxGame = { ...game };
       item.displayTitle = game.name;
       item.lookupStatus = 'matched';
+      delete item.urlRequestedAt;
       this.syncGiftRecordTitles(item.id, item.displayTitle);
       if (!item.candidates.some((c) => c.universeId === game.universeId)) {
         item.candidates = [game, ...item.candidates].slice(0, 8);
@@ -1138,6 +1142,22 @@ export class QueueStore extends EventEmitter {
     this.saveToDisk();
     this.emitChange();
     return item;
+  }
+
+  requestUrlForItem(id: string): { item: QueueItem; promptText: string } | null {
+    const item = this.findItemById(id);
+    if (!item) return null;
+
+    item.urlRequestedAt = this.nowFn();
+    const playCmd = this.settings.playCommand || '!play';
+    const promptText = `@${item.submitter.uniqueId} I couldn't find "${item.rawQuery}" on Roblox — please paste the Roblox URL, Place/Experience ID, or reply with "${playCmd} Game Name - Creator" in chat!`;
+    this.pushChat(
+      'system',
+      `Asked @${item.submitter.uniqueId} for Roblox URL / ID for "${item.rawQuery}" (shown on overlay).`,
+    );
+    this.saveToDisk();
+    this.emitChange();
+    return { item, promptText };
   }
 
   clearScope(scope: 'queue' | 'history' | 'all'): void {

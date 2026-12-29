@@ -1,6 +1,6 @@
 {
   "name": "robloxplaytest",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Open-source TikTok LIVE chat queue & mobile OBS overlay for Roblox playtesters",
   "author": "Locksunlight-404",
   "license": "MIT",
@@ -22,12 +22,14 @@
   "dependencies": {
     "electron-updater": "^6.8.11",
     "express": "^4.21.2",
+    "qrcode": "^1.5.4",
     "tiktok-live-connector": "^2.6.0",
     "ws": "^8.18.0"
   },
   "devDependencies": {
     "@types/express": "^5.0.0",
     "@types/node": "^22.10.2",
+    "@types/qrcode": "^1.5.6",
     "@types/ws": "^8.5.13",
     "electron": "^41.7.1",
     "electron-builder": "^26.18.0",

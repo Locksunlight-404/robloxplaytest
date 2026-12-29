@@ -43,6 +43,9 @@
         <button id="copyOverlayBtn" type="button" class="btn btn-secondary" title="Copy transparent overlay URL for OBS / TikTok LIVE Studio">
           Copy OBS URL
         </button>
+        <button id="openMobileBtn" type="button" class="btn btn-secondary" title="Open Queue + Live TikTok Chat on your phone over local Wi-Fi">
+          Open on Mobile
+        </button>
         <button id="setupGuideBtn" type="button" class="btn btn-icon" title="Setup Guide" aria-label="Setup Guide">
           ?
         </button>
@@ -203,11 +206,17 @@
       </div>
       <div class="modal-body">
         <form id="matchSearchForm" class="match-search-row">
-          <input id="matchSearchInput" type="text" placeholder='Search "Game - Creator", game name, Place ID, or Roblox URL...' />
+          <input id="matchSearchInput" type="text" placeholder='Search "Game - Creator", game name, Place/Experience ID, or Roblox URL...' />
           <button type="submit" class="btn btn-primary">Search</button>
           <button id="matchClearBtn" type="button" class="btn btn-ghost">Keep Custom Title</button>
         </form>
+        <p class="match-tip">Tip: not seeing a smaller game? Click <strong>Next →</strong> for more results, or search <code>Game Name - Creator</code> / paste a Place or Experience ID.</p>
         <div id="matchResults" class="match-results"></div>
+        <div id="matchPagination" class="match-pagination hidden">
+          <button id="matchPrevBtn" type="button" class="btn btn-secondary btn-sm">← Previous</button>
+          <span id="matchPageInfo" class="match-page-info">Page 1</span>
+          <button id="matchNextBtn" type="button" class="btn btn-primary btn-sm">Next →</button>
+        </div>
       </div>
     </div>
   </div>
@@ -259,6 +268,10 @@
           <input id="setSoundEnabled" type="checkbox" />
           <span>Play sound cues (new game, gift bump, final 5s tick, confirmed, timeout)</span>
         </label>
+        <label class="toggle-row">
+          <input id="setAnonymousTelemetry" type="checkbox" />
+          <span>Send anonymous active-app ping (helps count live active apps; no usernames or game data)</span>
+        </label>
 
         <div class="field">
           <span id="eulerKeyLabel">Optional EulerStream API Key (only needed if TikTok rate-limits)</span>
@@ -274,6 +287,42 @@
           <button type="submit" class="btn btn-primary">Save Settings</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- OPEN ON LOCAL MOBILE MODAL -->
+  <div id="mobileLinkModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="mobileLinkTitle">
+    <div class="modal modal-sm">
+      <div class="modal-header">
+        <div>
+          <h3 id="mobileLinkTitle">Open on Local Mobile</h3>
+          <p class="modal-sub">Control your queue &amp; read live TikTok chat from your phone on the same Wi-Fi</p>
+        </div>
+        <button type="button" class="btn-link close-modal" data-close="mobileLinkModal" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body mobile-link-body">
+        <div class="mobile-qr-wrap">
+          <img id="mobileQrImg" alt="QR code to open RobloxPlaytest Mobile Remote" width="210" height="210" />
+        </div>
+        <p class="mobile-link-hint">Point your phone camera at the QR code, or open this URL in your phone's browser:</p>
+        <div class="wizard-obs-url-row">
+          <input id="mobileUrlInput" type="text" readonly aria-label="Local mobile URL" />
+          <button id="copyMobileUrlBtn" type="button" class="btn btn-primary btn-sm">Copy</button>
+        </div>
+        <label id="mobileIpWrap" class="field hidden">
+          <span>Network adapter (switch if your phone can't reach the first IP)</span>
+          <select id="mobileIpSelect"></select>
+        </label>
+        <p class="mobile-firewall-tip">
+          Both devices must be on the same Wi-Fi network. If Windows Firewall asks, allow private network access for RobloxPlaytest.
+        </p>
+        <div class="modal-footer">
+          <a id="openMobilePreviewLink" href="/mobile" target="_blank" rel="noopener noreferrer" class="btn btn-secondary">
+            Preview on PC
+          </a>
+          <button type="button" class="btn btn-primary close-modal" data-close="mobileLinkModal">Done</button>
+        </div>
+      </div>
     </div>
   </div>
 

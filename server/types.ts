@@ -36,6 +36,7 @@ export interface QueueItem {
   robloxGame: RobloxGameMatch | null;
   candidates: RobloxGameMatch[];
   manualMatch?: boolean;
+  urlRequestedAt?: number;
   featured?: boolean;
   autoConfirmHere?: boolean;
   giftDiamonds?: number;
@@ -73,6 +74,7 @@ export interface AppSettings {
   autoAdvanceOnTimeout: boolean;
   giftBumpEnabled: boolean;
   soundEnabled: boolean;
+  anonymousTelemetry: boolean;
   autoScrollIntervalSec: number;
   queuePaused: boolean;
   queuePauseNote: string;
@@ -162,6 +164,16 @@ export interface RobloxSearchResult {
   matched: RobloxGameMatch | null;
   candidates: RobloxGameMatch[];
   confidence: 'exact' | 'high' | 'medium' | 'none';
+}
+
+export interface RobloxPagedSearchResult {
+  candidates: RobloxGameMatch[];
+  page: number;
+  pageSize: number;
+  hasNext: boolean;
+  hasPrev: boolean;
+  nextPageToken: string | null;
+  sessionId: string;
 }
 
 export type RobloxLookupFn = (query: string) => Promise<RobloxSearchResult>;

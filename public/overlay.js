@@ -360,6 +360,7 @@
       active?.submitter?.uniqueId || '',
       active?.timerEndsAt || '',
       active?.confirmedAt || '',
+      active?.urlRequestedAt || 0,
       active?.giftDiamonds || 0,
       queueKey,
       settings.playCommand,
@@ -454,12 +455,12 @@
 
         body.append(topRow, title, sub);
         if (
-          active.status !== 'timed_out' &&
-          (active.lookupStatus === 'unmatched' || active.lookupStatus === 'error')
+          (active.lookupStatus === 'unmatched' || active.lookupStatus === 'error') &&
+          (active.status !== 'timed_out' || Boolean(active.urlRequestedAt))
         ) {
           const askEl = document.createElement('div');
           askEl.className = 'ov-ask-url';
-          askEl.textContent = `@${active.submitter.uniqueId} — please paste Roblox URL or Place ID in chat!`;
+          askEl.textContent = `@${active.submitter.uniqueId} — please paste Roblox URL or Place/Experience ID in chat!`;
           body.appendChild(askEl);
         }
         main.appendChild(body);

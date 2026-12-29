@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0e14" />
+  <title>RobloxPlaytest Mobile Remote</title>
+  <link rel="icon" type="image/svg+xml" href="/brand-icon.svg" />
+  <link rel="stylesheet" href="/mobile.css" />
+</head>
+<body>
+  <div class="mob-shell">
+    <header class="mob-topbar">
+      <div class="mob-brand">
+        <img src="/brand-icon.svg" alt="" width="28" height="28" class="mob-brand-icon" />
+        <div class="mob-brand-meta">
+          <strong>RobloxPlaytest</strong>
+          <span id="mobLiveStatus" class="mob-live-pill mob-live-off">Offline</span>
+        </div>
+      </div>
+      <div class="mob-top-actions">
+        <button id="mobPauseBtn" type="button" class="mob-btn mob-btn-ghost mob-btn-xs">Pause</button>
+        <span id="mobWsBadge" class="mob-ws mob-ws-conn">…</span>
+      </div>
+    </header>
+
+    <section id="mobHero" class="mob-hero mob-hero-idle" aria-live="polite">
+      <div id="mobHeroContent"></div>
+    </section>
+
+    <nav class="mob-tabs" role="tablist" aria-label="Mobile view">
+      <button type="button" class="mob-tab active" data-view="split" role="tab" aria-selected="true">
+        Queue + Chat
+      </button>
+      <button type="button" class="mob-tab" data-view="chat" role="tab" aria-selected="false">
+        TikTok Chat
+      </button>
+      <button type="button" class="mob-tab" data-view="queue" role="tab" aria-selected="false">
+        Queue <span id="mobQueueCount" class="mob-badge">0</span>
+      </button>
+      <button type="button" class="mob-tab" data-view="gifts" role="tab" aria-selected="false">
+        Gifts <span id="mobGiftCount" class="mob-badge">0</span>
+      </button>
+    </nav>
+
+    <main id="mobMain" class="mob-main view-split">
+      <!-- QUEUE SECTION -->
+      <section id="mobQueueSection" class="mob-panel mob-queue-panel">
+        <div class="mob-panel-head">
+          <h2>Up Next in Queue</h2>
+          <span id="mobQueueSub" class="mob-panel-sub">Tap a game to start</span>
+        </div>
+        <div id="mobQueueList" class="mob-scroll-list"></div>
+      </section>
+
+      <!-- LIVE TIKTOK CHAT SECTION -->
+      <section id="mobChatSection" class="mob-panel mob-chat-panel">
+        <div class="mob-panel-head">
+          <h2>Live TikTok Chat</h2>
+          <span id="mobCmdHint" class="mob-panel-sub">!play &lt;game&gt; · !here</span>
+        </div>
+        <div id="mobChatFeed" class="mob-scroll-list mob-chat-feed"></div>
+        <button id="mobChatJump" type="button" class="mob-chat-jump hidden">↓ Latest chat</button>
+      </section>
+
+      <!-- GIFT BUMPS SECTION -->
+      <section id="mobGiftsSection" class="mob-panel mob-gifts-panel hidden">
+        <div class="mob-panel-head">
+          <h2>Gift Bumps</h2>
+          <span id="mobGiftMode" class="mob-panel-sub">OFF</span>
+        </div>
+        <div id="mobGiftsList" class="mob-scroll-list"></div>
+      </section>
+    </main>
+  </div>
+
+  <div id="mobToast" class="mob-toast hidden" role="status"></div>
+  <script src="/mobile.js"></script>
+</body>
+</html>

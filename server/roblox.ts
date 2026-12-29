@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import type { RobloxGameMatch, RobloxSearchResult } from './types.js';
+import type { RobloxGameMatch, RobloxPagedSearchResult, RobloxSearchResult } from './types.js';
 
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 8000;
@@ -22,9 +22,15 @@ export function extractPlaceId(query: string): number | null {
   const trimmed = query.trim();
   if (!trimmed) return null;
 
-  const urlMatch = trimmed.match(/roblox\.com\/games\/(\d{5,18})/i);
+  const urlMatch = trimmed.match(/roblox\.com\/(?:games|experiences)\/(\d{5,18})/i);
   if (urlMatch) {
     const id = Number(urlMatch[1]);
+    return Number.isSafeInteger(id) && id > 0 ? id : null;
+  }
+
+  const creatorUrlMatch = trimmed.match(/create\.roblox\.com\/dashboard\/creations\/experiences\/(\d{5,18})/i);
+  if (creatorUrlMatch) {
+    const id = Number(creatorUrlMatch[1]);
     return Number.isSafeInteger(id) && id > 0 ? id : null;
   }
 
@@ -216,13 +222,16 @@ interface UniverseDetailsResponse {
   }>;
 }
 
-async function lookupByPlaceId(placeId: number): Promise<RobloxSearchResult> {
+async function lookupByPlaceId(id: number): Promise<RobloxSearchResult> {
+  // 1) Try treating the numeric ID as a Place ID -> Universe ID.
   const universeRes = await fetchJson<{ universeId?: number | null }>(
-    `https://apis.roblox.com/universes/v1/places/${placeId}/universe`,
+    `https://apis.roblox.com/universes/v1/places/${id}/universe`,
   );
-  const universeId = universeRes?.universeId;
+  let universeId = universeRes?.universeId ?? null;
+
+  // 2) Fallback: many developers paste their Universe / Experience ID directly.
   if (!universeId) {
-    return { matched: null, candidates: [], confidence: 'none' };
+    universeId = id;
   }
 
   const [detailsRes, icons] = await Promise.all([
@@ -235,12 +244,13 @@ async function lookupByPlaceId(placeId: number): Promise<RobloxSearchResult> {
     return { matched: null, candidates: [], confidence: 'none' };
   }
 
-  const resolvedPlaceId = Number(game.rootPlaceId) || placeId;
+  const resolvedUniverseId = Number(game.id) || universeId;
+  const resolvedPlaceId = Number(game.rootPlaceId) || id;
   const match: RobloxGameMatch = {
-    universeId,
+    universeId: resolvedUniverseId,
     rootPlaceId: resolvedPlaceId,
     name: game.name,
-    iconUrl: icons.get(universeId) ?? null,
+    iconUrl: icons.get(resolvedUniverseId) ?? icons.get(universeId) ?? null,
     playerCount: typeof game.playing === 'number' ? game.playing : undefined,
     creatorName: game.creator?.name || undefined,
     url: buildGameUrl(resolvedPlaceId),
@@ -251,6 +261,7 @@ async function lookupByPlaceId(placeId: number): Promise<RobloxSearchResult> {
 }
 
 interface OmniSearchResponse {
+  nextPageToken?: string | null;
   searchResults?: Array<{
     contentGroupType?: string;
     contents?: Array<{
@@ -522,4 +533,199 @@ export async function searchRobloxGames(query: string): Promise<RobloxSearchResu
   } catch {
     return { matched: null, candidates: [], confidence: 'none' };
   }
+}
+
+interface PagedSessionCache {
+  expiresAt: number;
+  query: string;
+  sessionId: string;
+  items: RobloxGameMatch[];
+  seenUniverseIds: Set<number>;
+  nextPageToken: string | null;
+  exhausted: boolean;
+}
+
+const pagedSessions = new Map<string, PagedSessionCache>();
+const MAX_PAGED_SESSIONS = 40;
+
+function prunePagedSessions(): void {
+  const now = Date.now();
+  for (const [key, sess] of pagedSessions.entries()) {
+    if (sess.expiresAt <= now) pagedSessions.delete(key);
+  }
+  while (pagedSessions.size > MAX_PAGED_SESSIONS) {
+    const oldest = pagedSessions.keys().next().value;
+    if (oldest) pagedSessions.delete(oldest);
+    else break;
+  }
+}
+
+async function fetchOmniBatch(
+  query: string,
+  sessionId: string,
+  pageToken: string | null,
+): Promise<{ games: RobloxGameMatch[]; nextPageToken: string | null }> {
+  const tokenParam = pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : '';
+  const url =
+    `https://apis.roblox.com/search-api/omni-search?searchQuery=${encodeURIComponent(query)}` +
+    `&sessionId=${encodeURIComponent(sessionId)}&pageType=all${tokenParam}`;
+  const data = await fetchJson<OmniSearchResponse>(url);
+  if (!data) {
+    return { games: [], nextPageToken: null };
+  }
+
+  const rawGames = (data.searchResults ?? [])
+    .filter((group) => group.contentGroupType === 'Game')
+    .flatMap((group) => group.contents ?? []);
+
+  const games: RobloxGameMatch[] = [];
+  const seen = new Set<number>();
+  for (const g of rawGames) {
+    const universeId = Number(g.universeId);
+    const rootPlaceId = Number(g.rootPlaceId);
+    const name = typeof g.name === 'string' ? g.name.trim() : '';
+    if (!universeId || !rootPlaceId || !name || seen.has(universeId)) continue;
+    seen.add(universeId);
+
+    games.push({
+      universeId,
+      rootPlaceId,
+      name,
+      iconUrl: null,
+      playerCount: typeof g.playerCount === 'number' ? g.playerCount : undefined,
+      creatorName: g.creatorName?.trim() || undefined,
+      url: buildGameUrl(rootPlaceId),
+      score: scoreTitleMatch(query, name),
+    });
+  }
+
+  const nextToken =
+    typeof data.nextPageToken === 'string' && data.nextPageToken.trim().length > 0
+      ? data.nextPageToken.trim()
+      : null;
+
+  return { games, nextPageToken: nextToken };
+}
+
+export async function searchRobloxGamesPaged(
+  query: string,
+  options: { page?: number; pageSize?: number; sessionId?: string } = {},
+): Promise<RobloxPagedSearchResult> {
+  const cleaned = query.trim();
+  const page = Math.max(0, Math.floor(Number(options.page) || 0));
+  const pageSize = Math.max(1, Math.min(20, Math.floor(Number(options.pageSize) || MAX_CANDIDATES)));
+  const fallbackSessionId = (options.sessionId || '').trim() || crypto.randomUUID();
+
+  if (!cleaned) {
+    return {
+      candidates: [],
+      page: 0,
+      pageSize,
+      hasNext: false,
+      hasPrev: false,
+      nextPageToken: null,
+      sessionId: fallbackSessionId,
+    };
+  }
+
+  const placeId = extractPlaceId(cleaned);
+  if (placeId) {
+    const res = await lookupByPlaceId(placeId);
+    return {
+      candidates: page === 0 ? res.candidates : [],
+      page,
+      pageSize,
+      hasNext: false,
+      hasPrev: page > 0,
+      nextPageToken: null,
+      sessionId: fallbackSessionId,
+    };
+  }
+
+  const parsed = parseGameAndAuthor(cleaned);
+  if (parsed) {
+    const lookup = await lookupByGameAndAuthor(parsed.gameQuery, parsed.authorQuery);
+    const list = lookup.result?.candidates ?? lookup.fallbackCandidates;
+    if (list.length > 0) {
+      const start = page * pageSize;
+      const slice = list.slice(start, start + pageSize);
+      return {
+        candidates: slice,
+        page,
+        pageSize,
+        hasNext: start + pageSize < list.length,
+        hasPrev: page > 0,
+        nextPageToken: null,
+        sessionId: fallbackSessionId,
+      };
+    }
+  }
+
+  prunePagedSessions();
+  const cacheKey = `${cleaned.toLowerCase()}::${fallbackSessionId}`;
+  let session = pagedSessions.get(cacheKey);
+  if (!session || session.expiresAt <= Date.now()) {
+    session = {
+      expiresAt: Date.now() + CACHE_TTL_MS,
+      query: cleaned,
+      sessionId: fallbackSessionId,
+      items: [],
+      seenUniverseIds: new Set<number>(),
+      nextPageToken: null,
+      exhausted: false,
+    };
+    pagedSessions.set(cacheKey, session);
+  } else {
+    session.expiresAt = Date.now() + CACHE_TTL_MS;
+  }
+
+  const neededCount = (page + 1) * pageSize + 1;
+  let safetyBatches = 0;
+
+  while (session.items.length < neededCount && !session.exhausted && safetyBatches < 3) {
+    const isFirstBatch = session.items.length === 0 && session.nextPageToken === null;
+    if (!isFirstBatch && !session.nextPageToken) {
+      session.exhausted = true;
+      break;
+    }
+
+    safetyBatches++;
+    const batch = await fetchOmniBatch(cleaned, session.sessionId, isFirstBatch ? null : session.nextPageToken);
+    let added = 0;
+    for (const g of batch.games) {
+      if (session.seenUniverseIds.has(g.universeId)) continue;
+      session.seenUniverseIds.add(g.universeId);
+      session.items.push(g);
+      added++;
+    }
+    session.nextPageToken = batch.nextPageToken;
+    if (!batch.nextPageToken || added === 0) {
+      session.exhausted = true;
+    }
+  }
+
+  const start = page * pageSize;
+  const pageItems = session.items.slice(start, start + pageSize);
+
+  const missingIcons = pageItems.filter((item) => !item.iconUrl).map((item) => item.universeId);
+  if (missingIcons.length > 0) {
+    const icons = await fetchIconsMap(missingIcons);
+    for (const item of pageItems) {
+      if (!item.iconUrl) {
+        item.iconUrl = icons.get(item.universeId) ?? null;
+      }
+    }
+  }
+
+  const hasNext = start + pageSize < session.items.length || (!session.exhausted && Boolean(session.nextPageToken));
+
+  return {
+    candidates: pageItems,
+    page,
+    pageSize,
+    hasNext,
+    hasPrev: page > 0,
+    nextPageToken: session.nextPageToken,
+    sessionId: session.sessionId,
+  };
 }

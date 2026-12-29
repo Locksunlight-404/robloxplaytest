@@ -17,9 +17,14 @@ import { startServer, type RunningServer } from '../server/index.js';
 const { autoUpdater } = electronUpdater;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const APP_PORT = Number(process.env.PORT) || 3847;
+const VERCEL_PING_URL = 'https://robloxplaytest.vercel.app/app-ping';
+const VERCEL_PING_INTERVAL_MS = 15 * 60 * 1000; // 15 minutes
 
 let mainWindow: BrowserWindow | null = null;
 let overlayWindow: BrowserWindow | null = null;
+let pingWindow: BrowserWindow | null = null;
+let pingIntervalTimer: NodeJS.Timeout | null = null;
+let pingInitialTimer: NodeJS.Timeout | null = null;
 let tray: Tray | null = null;
 let runningServer: RunningServer | null = null;
 let isQuitting = false;
@@ -257,6 +262,92 @@ function setupAutoUpdater(): void {
   }, 3500).unref();
 }
 
+function sendAnonymousActivePing(): void {
+  if (isQuitting) return;
+  if (runningServer && runningServer.store.getSettings().anonymousTelemetry === false) {
+    return;
+  }
+
+  try {
+    if (pingWindow && !pingWindow.isDestroyed()) {
+      pingWindow.destroy();
+    }
+    const win = new BrowserWindow({
+      show: false,
+      width: 320,
+      height: 240,
+      skipTaskbar: true,
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        partition: 'persist:analytics',
+      },
+    });
+    pingWindow = win;
+
+    let closeTimer: NodeJS.Timeout | null = null;
+    const cleanup = () => {
+      if (closeTimer) {
+        clearTimeout(closeTimer);
+        closeTimer = null;
+      }
+      if (!win.isDestroyed()) {
+        win.destroy();
+      }
+      if (pingWindow === win) {
+        pingWindow = null;
+      }
+    };
+
+    // Hard safety cap so the hidden window never lingers if offline or slow
+    closeTimer = setTimeout(cleanup, 15000);
+    closeTimer.unref?.();
+
+    win.webContents.once('did-finish-load', () => {
+      if (closeTimer) clearTimeout(closeTimer);
+      // Give @vercel/analytics script a moment to send /_vercel/insights/view, then free RAM
+      closeTimer = setTimeout(cleanup, 3500);
+      closeTimer.unref?.();
+    });
+
+    win.webContents.once('did-fail-load', () => {
+      cleanup();
+    });
+
+    void win.loadURL(VERCEL_PING_URL).catch(cleanup);
+  } catch {
+    // Non-fatal: never interrupt the app if analytics ping fails.
+  }
+}
+
+function setupAnonymousActivePing(): void {
+  pingInitialTimer = setTimeout(() => {
+    sendAnonymousActivePing();
+  }, 4500);
+  pingInitialTimer.unref?.();
+
+  pingIntervalTimer = setInterval(() => {
+    sendAnonymousActivePing();
+  }, VERCEL_PING_INTERVAL_MS);
+  pingIntervalTimer.unref?.();
+}
+
+function teardownAnonymousActivePing(): void {
+  if (pingInitialTimer) {
+    clearTimeout(pingInitialTimer);
+    pingInitialTimer = null;
+  }
+  if (pingIntervalTimer) {
+    clearInterval(pingIntervalTimer);
+    pingIntervalTimer = null;
+  }
+  if (pingWindow && !pingWindow.isDestroyed()) {
+    pingWindow.destroy();
+  }
+  pingWindow = null;
+}
+
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
 
 if (!gotSingleInstanceLock) {
@@ -290,6 +381,7 @@ if (!gotSingleInstanceLock) {
     createMainWindow();
     createTray();
     setupAutoUpdater();
+    setupAnonymousActivePing();
   });
 
   app.on('window-all-closed', () => {
@@ -300,6 +392,7 @@ if (!gotSingleInstanceLock) {
 
   app.on('before-quit', () => {
     isQuitting = true;
+    teardownAnonymousActivePing();
     if (runningServer) {
       const srv = runningServer;
       runningServer = null;
