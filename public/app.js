@@ -510,13 +510,13 @@
       badge.id = 'heroStateBadge';
       if (active.status === 'waiting_here') {
         badge.className = 'state-badge badge-waiting';
-        badge.textContent = `WAITING FOR ${settings.hereCommand.toUpperCase()}`;
+        badge.textContent = `Waiting for ${settings.hereCommand}`;
       } else if (active.status === 'playing') {
         badge.className = 'state-badge badge-playing';
-        badge.textContent = 'NOW PLAYING ✓';
+        badge.textContent = 'Now playing ✓';
       } else {
         badge.className = 'state-badge badge-timed_out';
-        badge.textContent = 'TIMED OUT — NO RESPONSE';
+        badge.textContent = 'Timed out, no reply';
       }
       stateRow.appendChild(badge);
 
@@ -1259,7 +1259,7 @@
     const gifts = Array.isArray(state.gifts) ? state.gifts : [];
 
     el.giftCountBadge.textContent = String(gifts.length);
-    el.giftModeBadge.textContent = enabled ? 'ON' : 'OFF';
+    el.giftModeBadge.textContent = enabled ? 'On' : 'Off';
     el.giftModeBadge.className = `gift-mode-badge ${enabled ? 'gift-mode-on' : 'gift-mode-off'}`;
     el.toggleGiftBumpBtn.textContent = enabled ? 'Disable Gift Bumps' : 'Enable Gift Bumps';
     el.clearGiftsBtn.classList.toggle('hidden', gifts.length === 0);
@@ -1348,8 +1348,8 @@
       username ? `TikTok: @${username}` : 'TikTok: set in top bar anytime',
       `Enter: ${playCmd}`,
       `Present: ${hereCmd}`,
-      `Auto-rotate: ${autoRotate ? 'ON' : 'OFF'}`,
-      `Gift bumps: ${giftBump ? 'ON' : 'OFF'}`,
+      `Auto-rotate: ${autoRotate ? 'On' : 'Off'}`,
+      `Gift bumps: ${giftBump ? 'On' : 'Off'}`,
     ];
     pills.forEach((text) => {
       const span = document.createElement('span');

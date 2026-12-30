@@ -274,10 +274,10 @@
       statePill.textContent = `WAIT ${settings.hereCommand}`;
     } else if (active.status === 'playing') {
       statePill.className = 'mob-state-pill pill-play';
-      statePill.textContent = 'NOW PLAYING';
+      statePill.textContent = 'Now playing';
     } else {
       statePill.className = 'mob-state-pill pill-out';
-      statePill.textContent = 'TIMED OUT';
+      statePill.textContent = 'Timed out';
     }
     badges.appendChild(statePill);
 

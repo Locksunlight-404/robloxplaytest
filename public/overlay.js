@@ -260,7 +260,7 @@
 
     const pill = document.createElement('span');
     pill.className = 'ov-toast-pill';
-    pill.textContent = 'NEW IN QUEUE';
+    pill.textContent = 'New in queue';
 
     sub.append(handle, pill);
     body.append(title, sub);
@@ -388,7 +388,7 @@
         body.className = 'ov-body';
         const pill = document.createElement('div');
         pill.className = isPaused ? 'ov-pill pill-paused' : 'ov-pill pill-idle';
-        pill.textContent = isPaused ? 'QUEUE PAUSED' : 'ROBLOX QUEUE OPEN';
+        pill.textContent = isPaused ? 'Queue paused' : 'Queue open';
         const title = document.createElement('h1');
         title.className = 'ov-title';
         title.textContent = isPaused
@@ -419,10 +419,10 @@
         const pill = document.createElement('div');
         if (active.status === 'waiting_here') {
           pill.className = 'ov-pill pill-waiting';
-          pill.textContent = `TYPE ${settings.hereCommand.toUpperCase()} TO CONFIRM`;
+          pill.textContent = `Type ${settings.hereCommand} now`;
         } else if (active.status === 'playing') {
           pill.className = 'ov-pill pill-playing';
-          pill.textContent = 'NOW PLAYING ✓';
+          pill.textContent = 'Now playing ✓';
         } else {
           pill.className = 'ov-pill pill-timeout';
           pill.textContent = 'NO RESPONSE';
@@ -588,7 +588,7 @@
         joinBar.innerHTML = '';
         const cmd = document.createElement('span');
         cmd.className = 'ov-join-cmd';
-        cmd.textContent = 'QUEUE PAUSED';
+        cmd.textContent = 'Queue paused';
         joinBar.append(
           cmd,
           document.createTextNode(pauseNote || 'Not accepting new entries right now'),
