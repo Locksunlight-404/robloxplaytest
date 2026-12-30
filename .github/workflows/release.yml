@@ -1,7 +1,8 @@
 name: Build Windows app
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
+    paths: ["package.json", ".github/workflows/release.yml"]
 permissions:
   contents: write
 jobs:
@@ -17,7 +18,14 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run dist:win
-      # Draft first: nobody is offered the update until the draft is published.
-      - run: gh release create ${{ github.ref_name }} release/RobloxPlaytest-Setup.exe release/RobloxPlaytest-Setup.exe.blockmap release/latest.yml --draft --title "TikTok Stream Queue ${{ github.ref_name }}" --notes "New look to match the website. Your settings and queue work as before."
+      # Draft only: nobody is offered the update until the draft is published.
+      # Stops if this version already has a release.
+      - shell: bash
+        run: |
+          tag="v$(node -p "require('./package.json').version")"
+          if gh release list --limit 50 --json tagName --jq '.[].tagName' | grep -qx "$tag"; then
+            echo "$tag already has a release or draft"; exit 0
+          fi
+          gh release create "$tag" release/RobloxPlaytest-Setup.exe release/RobloxPlaytest-Setup.exe.blockmap release/latest.yml --draft --target "$GITHUB_SHA" --title "TikTok Stream Queue $tag" --notes "New look to match the website. Your settings and queue work as before."
         env:
           GH_TOKEN: ${{ github.token }}
